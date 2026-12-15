@@ -21,6 +21,7 @@ namespace ViaThinkSoft\OIDplus\Plugins\PublicPages\Search;
 
 use ViaThinkSoft\OIDplus\Core\OIDplus;
 use ViaThinkSoft\OIDplus\Core\OIDplusConfig;
+use ViaThinkSoft\OIDplus\Core\OIDplusObject;
 use ViaThinkSoft\OIDplus\Core\OIDplusException;
 use ViaThinkSoft\OIDplus\Core\OIDplusPagePluginPublic;
 
@@ -103,8 +104,8 @@ class OIDplusPagePublicSearch extends OIDplusPagePluginPublic {
 
 				$sql_where = array(); $prep_where = array();
 
-				$sql_where[] = $slang->lowerCase('email')." like ?";   $prep_where[] = '%'.$params['term'].'%';
-				$sql_where[] = $slang->lowerCase('ra_name')." like ?"; $prep_where[] = '%'.$params['term'].'%';
+				$sql_where[] = $slang->lowerCase('email')." like ?";   $prep_where[] = '%'.strtolower($params['term']).'%';
+				$sql_where[] = $slang->lowerCase('ra_name')." like ?"; $prep_where[] = '%'.strtolower($params['term']).'%';
 
 				//if (count($sql_where) == 0) $sql_where[] = '1=0';
 				$res = OIDplus::db()->query("select * from ###ra where (".implode(' or ', $sql_where).")", $prep_where);
@@ -122,19 +123,19 @@ class OIDplusPagePublicSearch extends OIDplusPagePluginPublic {
 				$output .= '<h2>'._L('Search results for %1 (%2)','<font color="red">'.htmlentities($params['term']).'</font>',htmlentities($params['namespace'])).'</h2>';
 
 				$sql_where = array(); $prep_where = array();
-				$sql_where[] = $slang->lowerCase('id')." like ?"; $prep_where[] = '%'.$params['term'].'%'; // TODO: should we rather do findFitting(), so we can e.g. find GUIDs with different notation?
-				if ($params["search_title"])       { $sql_where[] = $slang->lowerCase('title')." like ?";       $prep_where[] = '%'.$params['term'].'%'; }
-				if ($params["search_description"]) { $sql_where[] = $slang->lowerCase('description')." like ?"; $prep_where[] = '%'.$params['term'].'%'; }
+				$sql_where[] = $slang->lowerCase('id')." like ?"; $prep_where[] = '%'.strtolower($params['term']).'%'; // TODO: should we rather do findFitting(), so we can e.g. find GUIDs with different notation?
+				if ($params["search_title"])       { $sql_where[] = $slang->lowerCase('title')." like ?";       $prep_where[] = '%'.strtolower($params['term']).'%'; }
+				if ($params["search_description"]) { $sql_where[] = $slang->lowerCase('description')." like ?"; $prep_where[] = '%'.strtolower($params['term']).'%'; }
 
 				if ($params["search_asn1id"]) {
-					$res = OIDplus::db()->query("select * from ###asn1id where ".$slang->lowerCase('name')." like ?", array('%'.$params['term'].'%'));
+					$res = OIDplus::db()->query("select * from ###asn1id where ".$slang->lowerCase('name')." like ?", array('%'.strtolower($params['term']).'%'));
 					while ($row = $res->fetch_object()) {
 						$sql_where[] = "id = ?"; $prep_where[] = $row->oid;
 					}
 				}
 
 				if ($params["search_iri"]) {
-					$res = OIDplus::db()->query("select * from ###iri where ".$slang->lowerCase('name')." like ?", array('%'.$params['term'].'%'));
+					$res = OIDplus::db()->query("select * from ###iri where ".$slang->lowerCase('name')." like ?", array('%'.strtolower($params['term']).'%'));
 					while ($row = $res->fetch_object()) {
 						$sql_where[] = "id = ?"; $prep_where[] = $row->oid;
 					}
@@ -147,6 +148,10 @@ class OIDplusPagePublicSearch extends OIDplusPagePluginPublic {
 
 				$count = 0;
 				while ($row = $res->fetch_object()) {
+					$obj = OIDplusObject::parse($row->id);
+					if (!$obj) continue; // e.g. object-type plugin disabled
+					if (!$obj->userHasReadRights()) continue; // security fix 2026-12-15
+
 					$output .= '<p><a '.OIDplus::gui()->link($row->id).'>'.$this->highlight_match(htmlentities($row->id),$params['term']).'</a>';
 
 					$asn1ids = array();

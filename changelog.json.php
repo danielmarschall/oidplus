@@ -3,6 +3,16 @@
 		"dummy": "<?php die('For security reasons, this file can only be accessed locally (without PHP).'.base64_decode('IgogICAgfQpdCg==')); ?>"
 	},
 	{
+		"version": "2.0.3.4",
+		"date": "2026-12-16 00:25:00 +0100",
+		"author": "Daniel Marschall (ViaThinkSoft)",
+		"changes": [
+			"SECURITY FIX: Public Search: Confidential objects exposed through anonymous search requests",
+			"BUGFIX: Public Search: Search terms could only be written in lower-case. Fixed.",
+			"Added SECURITY.md as well as a history of relevant security vulnerabilities"
+		]
+	},
+	{
 		"version": "2.0.3.3",
 		"date": "2026-07-28 13:40:00 +0200",
 		"author": "Daniel Marschall (ViaThinkSoft)",
