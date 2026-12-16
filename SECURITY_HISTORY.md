@@ -18,7 +18,7 @@ All CVSS scores and severity ratings in this table are estimates based on the in
 | 2021-05-16 | 2.0.0.575 | 5.3 (Medium) | JWT Blacklisting: Unauthenticated requests could invalidate automated administrator JWTs | Daniel Marschall | [b1fd62d](https://github.com/danielmarschall/oidplus/commit/b1fd62d366f1f101e01d12da11903199d639a684) | — |
 | 2022-02-23 | 2.0.0.756 | 7.5 (High) | Nostalgia Plugin: Unauthenticated export of OID database information, including confidential objects | Daniel Marschall | [2a88c98](https://github.com/danielmarschall/oidplus/commit/2a88c98118fcf6318d4cf2b1bde6a4474a753cad) | — |
 | 2023-05-17 | 2.0.0.1280 | 5.3 (Medium) | RDAP: Confidential OIDs and associated information could be extracted through GET requests | Daniel Marschall | [8a8fb9e](https://github.com/danielmarschall/oidplus/commit/8a8fb9e0daa591817311ee65c95761860dde8562) | — |
-| 2026-12-16 | 2.0.3.4 | 5.3 (Medium) | Public Search: Confidential objects exposed through anonymous search requests | [@kta1kri](https://github.com/kta1kri) | tbd [Fix commit] | tbd [GitHub Security Advisory] |
+| 2026-12-16 | 2.0.3.4 | 5.3 (Medium) | Public Search: Confidential objects exposed through anonymous search requests | [@kta1kri](https://github.com/kta1kri) | [337a8ee](https://github.com/danielmarschall/oidplus/commit/337a8ee23f802a0b202adcbd7e3211b5e15077ec) | [GitHub Security Advisory](https://github.com/danielmarschall/oidplus/security/advisories/GHSA-mvfp-663v-934j) |
 
 ## CVSS 3.1 Vectors
 
