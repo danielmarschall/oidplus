@@ -384,25 +384,64 @@ function split_equal_length(string $data, int $width=65): string {
  * @return void
  * @throws Exception
  */
-function special_save_file(string $out_file, string $in_file, string &$res, string $line_prefix, int $width=50) {
+function special_save_file(string $out_file, string $in_file, string &$res, string $line_prefix, int $width=256, int $group_size=65536) {
 	$handle = @fopen($in_file, "rb");
+
 	if (!$handle) {
 		throw new Exception("Cannot open file $in_file");
 	}
+
 	$res .= $line_prefix."\$fp = @fopen('$out_file', 'w');\n";
-	$res .= $line_prefix."if (\$fp === false) {\n"; // can happen if dir does not exist (e.g. plugin deleted), or missing write permissions
+	$res .= $line_prefix."if (\$fp === false) {\n";
 	$res .= $line_prefix."\twarn('File $out_file cannot be written');\n";
 	$res .= $line_prefix."\treturn;\n";
 	$res .= $line_prefix."}\n";
 
+	$encodedGroup = '';
+
+	// Flush one group into the generated PHP script
+	$flush = function() use (&$res, &$encodedGroup, $line_prefix) {
+		if ($encodedGroup === '') return;
+
+		$res .= $line_prefix . "\$chunk = base64_decode(\n";
+		$res .= "<<<'OIDPLUS_DATA'\n";
+		$res .= $encodedGroup;
+		$res .= "OIDPLUS_DATA\n, true);\n";
+
+		$res .= $line_prefix . "if (\$chunk === false) {\n";
+		$res .= $line_prefix . "\tthrow new RuntimeException('Base64 decoding failed');\n";
+		$res .= $line_prefix . "}\n";
+
+		$res .= $line_prefix . "@fwrite(\$fp, \$chunk);\n";
+		$res .= $line_prefix . "unset(\$chunk);\n";
+
+		$encodedGroup = '';
+	};
+
 	while (!feof($handle)) {
-		// important: must be a multiple of 3, otherwise we have base64 paddings!
-		$buffer = fread($handle, $width*3);
+		// Important: multiple of 3 to avoid Base64 padding
+		$buffer = fread($handle, $width * 3);
+
+		if ($buffer === false) {
+			throw new Exception("Read error: $in_file");
+		}
+
+		if ($buffer === '') break;
+
 		$base64 = base64_encode($buffer);
-		$res .= $line_prefix."@fwrite(\$fp, base64_decode('".$base64."'));\n";
+
+		$encodedGroup .= $base64 . "\n";
+
+		if (strlen($encodedGroup) >= $group_size) {
+			$flush();
+		}
 	}
 
-	$res .= $line_prefix."@fclose(\$fp);\n";
+	// Write remaining data
+	$flush();
+
+	$res .= $line_prefix . "@fclose(\$fp);\n";
+
 	fclose($handle);
 }
 

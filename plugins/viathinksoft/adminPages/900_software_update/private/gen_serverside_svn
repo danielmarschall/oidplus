@@ -18,6 +18,11 @@
  * limitations under the License.
  */
 
+# Reset everything using:
+# rm /home/oidplus/hosts/hosted.oidplus.com/public_html/stable/userdata/cache/git_version_cache.json
+# rm /home/oidplus/hosts/oidplus.com/public_html/updates/v3/change*
+# rm -rf /tmp/oidplus_svn*
+
 // This script will be called at the ViaThinkSoft server side
 
 use ViaThinkSoft\OIDplus\Core\OIDplus;
@@ -86,7 +91,8 @@ $out = array();
 $ec = -1;
 exec('svn info '.OIDplus::getEditionInfo()['svnrepo'].'/trunk/ | grep "Revision:" | cut -d " " -f 2', $out, $ec);
 if ($ec != 0) {
-	fwrite(STDERR, "SVN Info failed\n");
+	fwrite(STDERR, "SVN Info failed (Exit Code $ec)\n");
+	echo implode("\n", $out)."\n";
 	exit(1);
 }
 $max_svn = implode("", $out);
@@ -136,20 +142,24 @@ foreach ($svn_version_cache["version-first-revision"] as $version => $version_fi
 			if (!is_dir($old_dir)) mkdir($old_dir);
 		} else {
 			$old_dir = "/tmp/oidplus_svntmp2_".($i-1)."/";
+			$out = array();
 			if ($old_dir && is_dir($old_dir)) exec("rm -rf $old_dir", $out, $ec);
 			exec("svn co ".OIDplus::getEditionInfo()['svnrepo']."/trunk/@".($i-1)." $old_dir", $out, $ec);
 			if ($ec != 0) {
-				fwrite(STDERR, "Checkout of SVN Rev ".($i-1)." failed!!!\n");
+				fwrite(STDERR, "Checkout of SVN Rev ".($i-1)." failed!!! (Exit Code $ec)\n");
+				echo implode("\n", $out)."\n";
 				exit(1);
 			}
 			hotfix_dir($prev_version, $old_dir);
 		}
 
 		$new_dir = "/tmp/oidplus_svntmp2_".$i."/";
+		$out = array();
 		if ($new_dir && is_dir($new_dir)) exec("rm -rf $new_dir", $out, $ec);
 		exec("svn co ".OIDplus::getEditionInfo()['svnrepo']."/trunk/@$i $new_dir", $out, $ec);
 		if ($ec != 0) {
-			fwrite(STDERR, "Checkout of SVN Rev ".($i)." failed!!!\n");
+			fwrite(STDERR, "Checkout of SVN Rev ".($i)." failed!!! (Exit Code $ec)\n");
+			echo implode("\n", $out)."\n";
 			exit(1);
 		}
 		hotfix_dir($version, $new_dir);
@@ -158,7 +168,9 @@ foreach ($svn_version_cache["version-first-revision"] as $version => $version_fi
 
 		// Put changelog.json (sic: not .json.php) to the release repository, because the
 		// the oidplus repo and oidplus_updates repo may be updated at different times!
-		copy($new_dir.'/changelog.json.php', $output_dir.'/changelog.json.php');
+		if (file_exists($new_dir.'/changelog.json.php')) {
+			copy($new_dir.'/changelog.json.php', $output_dir.'/changelog.json.php');
+		}
 
 		if ($prev_commit == '-') {
 			if ($old_dir && is_dir($old_dir)) {
