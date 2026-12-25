@@ -27,9 +27,14 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\EC\BaseCurves;
 
 use phpseclib4\Crypt\EC\Curves\Curve25519;
-use phpseclib4\Exception\{InvalidStateException, UnsupportedValueException};
+use phpseclib4\Exception\{BadMethodCallException, InvalidStateException, UnsupportedValueException};
+use phpseclib4\Math\Common\FiniteField\Integer as FiniteFieldInteger;
 use phpseclib4\Math\{BigInteger, PrimeField};
 use phpseclib4\Math\PrimeField\Integer as PrimeInteger;
+
+use function count;
+use function str_pad;
+use function strlen;
 
 /**
  * Curves over y^2 = x^3 + a*x + x
@@ -67,20 +72,24 @@ class Montgomery extends Base
 
     /**
      * Base Point
+     *
+     * @var array{PrimeInteger}
      */
     protected array $p;
 
-    /**
-     * The modulo
-     *
-     * @psalm-suppress PossiblyUnusedProperty
-     */
     protected BigInteger $modulo;
 
-    /**
-     * The Order
-     */
     protected BigInteger $order;
+
+    /**
+     * Returns a random integer from the curve's prime field
+     *
+     * @return PrimeInteger
+     */
+    public function randomInteger(): FiniteFieldInteger
+    {
+        return $this->factory->randomInteger();
+    }
 
     /**
      * Sets the modulo
@@ -93,11 +102,6 @@ class Montgomery extends Base
         $this->one = $this->factory->newInteger(new BigInteger(1));
     }
 
-    /**
-     * Set coefficients a
-     *
-     * @psalm-suppress PossiblyUnusedMethod
-     */
     public function setCoefficients(BigInteger $a): void
     {
         if (!isset($this->factory)) {
@@ -111,8 +115,6 @@ class Montgomery extends Base
 
     /**
      * Set x and y coordinates for the base point
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setBasePoint(BigInteger|PrimeInteger $x, BigInteger|PrimeInteger $y): void
     {
@@ -129,18 +131,12 @@ class Montgomery extends Base
      * Retrieve the base point as an array
      *
      * @return PrimeInteger[]
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getBasePoint(): array
     {
         if (!isset($this->factory)) {
             throw new InvalidStateException('setModulo needs to be called before this method');
         }
-        /*
-        if (!isset($this->p)) {
-            throw new InvalidStateException('setBasePoint needs to be called before this method');
-        }
-        */
         return $this->p;
     }
 
@@ -149,6 +145,8 @@ class Montgomery extends Base
      *
      * See https://tools.ietf.org/html/draft-ietf-tls-curve25519-01#appendix-A.1.3
      *
+     * @param list<PrimeInteger> $p
+     * @param list<PrimeInteger> $q
      * @return PrimeInteger[][]
      */
     private function doubleAndAddPoint(array $p, array $q, PrimeInteger $x1): array
@@ -182,7 +180,7 @@ class Montgomery extends Base
         $temp = $da->subtract($cb);
         $z5 = $x1->multiply($temp->multiply($temp));
         $x4 = $aa->multiply($bb);
-        $temp = static::class == Curve25519::class ? $bb : $aa;
+        $temp = static::class === Curve25519::class ? $bb : $aa;
         $z4 = $e->multiply($temp->add($this->a24->multiply($e)));
 
         return [
@@ -198,8 +196,11 @@ class Montgomery extends Base
      *
      * https://en.wikipedia.org/wiki/Elliptic_curve_point_multiplication#Montgomery_ladder
      * https://github.com/phpecc/phpecc/issues/16#issuecomment-59176772
+     *
+     * @param list<PrimeInteger> $p
+     * @return list<PrimeInteger>
      */
-    public function multiplyPoint(array $p, BigInteger $d): array
+    public function multiplyPoint(array $p, #[\SensitiveParameter] BigInteger $d): array
     {
         $p1 = [$this->one, $this->zero];
         $alreadyInternal = isset($p[1]);
@@ -224,6 +225,15 @@ class Montgomery extends Base
     }
 
     /**
+     * The Montgomery ladder only uses the x-coordinate and, without the y-coordinate, arbitrary points can't be added
+     * together. Montgomery curves are only used for key agreement (eg. X25519 and X448), which doesn't need this.
+     */
+    public function multiplyAddPoints(array $points, array $scalars): array
+    {
+        throw new BadMethodCallException('Montgomery curves do not support the addition of arbitrary points');
+    }
+
+    /**
      * Converts an affine point to an XZ coordinate
      *
      * From https://hyperelliptic.org/EFD/g1p/auto-montgom-xz.html
@@ -232,11 +242,12 @@ class Montgomery extends Base
      *
      *   x=X/Z
      *
+     * @param list<PrimeInteger> $p
      * @return PrimeInteger[]
      */
     public function convertToInternal(array $p): array
     {
-        if (empty($p)) {
+        if ($p === []) {
             return [clone $this->zero, clone $this->one];
         }
 
@@ -252,6 +263,7 @@ class Montgomery extends Base
     /**
      * Returns the affine point
      *
+     * @param list<PrimeInteger> $p
      * @return PrimeInteger[]
      */
     public function convertToAffine(array $p): array

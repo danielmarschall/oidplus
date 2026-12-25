@@ -32,7 +32,7 @@
  *************************************************************************************/
  
 :root {
-    color-scheme: light;
+	color-scheme: light dark;
 }
 
 /* Logo */
@@ -65,14 +65,17 @@
 
 #content a:not(.btn):link {
 	color:#FF5500;
+	color:light-dark(#FF5500, #ff895c);
 }
 
 #content a:not(.btn):visited {
 	color:#CC5500;
+	color:light-dark(#CC5500, #ff9a5c);
 }
 
 #content a:not(.btn):hover {
 	color:#FFAA00;
+	color:light-dark(#FFAA00, #ffc45c);
 }
 
 /* Basic stuff */
@@ -119,7 +122,9 @@
 	#content_window {
 		top: 0 !important;
 		background:#fbfbfb;
+		background:light-dark(#fbfbfb, #1d2228);
 		color:#000;
+		color:light-dark(#000, #e9ecef);
 	}
 	#frames {
 		display:flex;
@@ -136,6 +141,7 @@
 		
 		/* https://stripesgenerator.com/ */
 		background-image: linear-gradient(0deg, #ffffff 25%, #f4f4f4 25%, #f4f4f4 50%, #ffffff 50%, #ffffff 75%, #f4f4f4 75%, #f4f4f4 100%);
+		background-image: linear-gradient(0deg, light-dark(#ffffff, #20262d) 25%, light-dark(#f4f4f4, #2b3138) 25%, light-dark(#f4f4f4, #2b3138) 50%, light-dark(#ffffff, #20262d) 50%, light-dark(#ffffff, #20262d) 75%, light-dark(#f4f4f4, #2b3138) 75%, light-dark(#f4f4f4, #2b3138) 100%);
 		background-size: 4.00px 4.00px;
 		
 	}
@@ -175,11 +181,13 @@ body, #frames {
 .gray_font {
 	/*color:#808080;*/
 	color:rgba(0, 0, 0, 0.5);
+	color:light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.62));
 }
 
 .gray_footer_font {
 	/*color:#808080;*/
 	color:rgba(0, 0, 0, 0.5);
+	color:light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.62));
 	font-size:0.9em;
 }
 
@@ -197,8 +205,11 @@ label.padding_label {
 	width:auto !important;
 	padding:20px;
 	background-color:#fff;
+	background-color:light-dark(#fff, #252a30);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 	border:1px solid #ccc;
+	border:1px solid light-dark(#ccc, #4e5862);
 	border-radius:5px;
 	margin-top:10px;
 }
@@ -207,10 +218,12 @@ label.padding_label {
 }
 #system_title_1 {
 	color:#111;
+	color:light-dark(#111, #f1f3f5);
 	margin-left:5px;
 }
 #system_title_2 {
 	color:#833;
+	color:light-dark(#833, #ffaaaa);
 	font-size:2em;
 	margin-left:5px;
 }
@@ -221,6 +234,7 @@ label.padding_label {
 	width: 27px;
 	height: 5px;
 	background-color: #FFA500;
+	background-color: light-dark(#FFA500, #ffa500);
 	margin: 6px 0;
 	transition: 0.4s;
 	margin-left:14px;
@@ -228,27 +242,32 @@ label.padding_label {
 
 #system_title_menu.active {
 	background-color: #FFA500;
+	background-color: light-dark(#FFA500, #ffa500);
 }
 
 .active #bar1 {
 	-webkit-transform: rotate(-45deg) translate(-7.5px, 7.5px);
 	transform: rotate(-45deg) translate(-7.5px, 7.5px);
 	background-color: #000;
+	background-color: light-dark(#000, #343a40);
 }
 
 .active #bar2 {
 	opacity: 0;
 	background-color: #000;
+	background-color: light-dark(#000, #343a40);
 }
 
 .active #bar3 {
 	-webkit-transform: rotate(45deg) translate(-8px, -8px);
 	transform: rotate(45deg) translate(-8px, -8px);
 	background-color: #000;
+	background-color: light-dark(#000, #343a40);
 }
 
 .hover #bar1, .hover #bar2, .hover #bar3 {
 	background-color:#fff;
+	background-color:light-dark(#fff, #252a30);
 }
 
 #system_title_menu {
@@ -259,6 +278,7 @@ label.padding_label {
 	font-size: 19px;
 	display: none; /* will be set to 'block' by JavaScript */
 	background-color: #000;
+	background-color: light-dark(#000, #343a40);
 	float:left;
 	cursor: pointer;
 }
@@ -285,9 +305,11 @@ label.padding_label {
 
 	/* https://stripesgenerator.com/ */
 	background-image: linear-gradient(0deg, #ffffff 25%, #d4d4d4 25%, #d4d4d4 50%, #ffffff 50%, #ffffff 75%, #d4d4d4 75%, #d4d4d4 100%);
+	background-image: linear-gradient(0deg, light-dark(#ffffff, #20262d) 25%, light-dark(#d4d4d4, #343b43) 25%, light-dark(#d4d4d4, #343b43) 50%, light-dark(#ffffff, #20262d) 50%, light-dark(#ffffff, #20262d) 75%, light-dark(#d4d4d4, #343b43) 75%, light-dark(#d4d4d4, #343b43) 100%);
 	background-size: 4.00px 4.00px;
 	
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 
 	overflow:hidden;
 }
@@ -299,12 +321,16 @@ label.padding_label {
 
 .jstree-clicked {
 	background:#FFD5AA !important;
+	background:light-dark(#FFD5AA, #704522) !important;
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 
 .jstree-anchor:hover {
 	background:#FFE4CA;
+	background:light-dark(#FFE4CA, #62432d);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 
 @media only screen and (max-width: 800px) {
@@ -332,6 +358,7 @@ label.padding_label {
 
 		/* https://stripesgenerator.com/ */
 		background-image: linear-gradient(0deg, #ffffff 25%, #f4f4f4 25%, #f4f4f4 50%, #ffffff 50%, #ffffff 75%, #f4f4f4 75%, #f4f4f4 100%);
+		background-image: linear-gradient(0deg, light-dark(#ffffff, #20262d) 25%, light-dark(#f4f4f4, #2b3138) 25%, light-dark(#f4f4f4, #2b3138) 50%, light-dark(#ffffff, #20262d) 50%, light-dark(#ffffff, #20262d) 75%, light-dark(#f4f4f4, #2b3138) 75%, light-dark(#f4f4f4, #2b3138) 100%);
 		background-size: 4.00px 4.00px;
 	}
 	
@@ -344,7 +371,9 @@ label.padding_label {
 		padding-left:20px;
 		padding-right:20px;
 		background:#fbfbfb;
+		background:light-dark(#fbfbfb, #1d2228);
 		color:#000;
+		color:light-dark(#000, #e9ecef);
 	}
 }
 
@@ -375,6 +404,7 @@ body {
 	}
 	.borderbox {
 		border:1px solid silver;
+		border:1px solid light-dark(silver, #68717b);
 	}
 }
 
@@ -398,8 +428,11 @@ a[target='_blank']::after {
 
 textarea,input[type="text"],input[type="password"],select {
 	background: #F0F0F0;
+	background: light-dark(#F0F0F0, #2a3036);
 	border: #AAAAAA 1px solid;
+	border: light-dark(#AAAAAA, #626d78) 1px solid;
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 
 input[type=button], input[type=submit], input[type=reset],
@@ -407,22 +440,28 @@ input[type=button]:link, input[type=submit]:link, input[type=reset]:link,
 input[type=button]:visited, input[type=submit]:visited, input[type=reset]:visited,
 input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 	border: 1px solid #a2a2a2;
+	border: 1px solid light-dark(#a2a2a2, #626d78);
 	padding-top:2px;
 	padding-bottom:2px;
 	padding-left:7px;
 	padding-right:7px;
 	text-decoration:none;
 	background: #ffffff;
+	background: light-dark(#ffffff, #20262d);
 	/*color: #0066CC;*/
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 	background: #FFE4CA;
+	background: light-dark(#FFE4CA, #62432d);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 .hand, input[type=button], input[type=submit], input[type=reset] {
 	cursor: pointer;
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 
 .btn-success, .btn-success:visited, .btn-success:hover, .btn-success:active {
@@ -435,6 +474,7 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
  */
 .ui-layout-pane { /* all 'panes' */
 	border: 1px solid #BBB;
+	border: 1px solid light-dark(#BBB, #58616b);
 }
 .ui-layout-pane-center { /* content body */
 	padding: 0;
@@ -443,32 +483,44 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 .ui-layout-pane-west { /* west pane */
 	padding: 0 10px;
 	background-color: #f9f9f9 !important;
+	background-color: light-dark(#f9f9f9, #21262c) !important;
 	overflow: auto;
 }
 .ui-layout-resizer { /* all 'resizer-bars' */
 	background: #DDD;
+	background: light-dark(#DDD, #454c55);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 	top:55px !important; /* DM 13.03.2019 */
 }
 .ui-layout-resizer-open:hover { /* mouse-over */
 	background: #9D9;
+	background: light-dark(#9D9, #315b3c);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 .ui-layout-resizer-north:hover {
 	background: #DDD;
+	background: light-dark(#DDD, #454c55);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 .ui-layout-resizer-north {
 	z-index:10 !important; /* DM 13.03.2019 */
 }
 .ui-layout-toggler { /* all 'toggler-buttons' */
 	background: #AAA;
+	background: light-dark(#AAA, #58616b);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 .ui-layout-toggler-closed { /* closed toggler-button */
 	background: #CCC;
+	background: light-dark(#CCC, #424b55);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 	border-bottom: 1px solid #BBB;
+	border-bottom: 1px solid light-dark(#BBB, #58616b);
 }
 .ui-layout-toggler .content { /* toggler-text */
 	font-size: 14px;
@@ -477,16 +529,21 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 }
 .ui-layout-toggler:hover { /* mouse-over */
 	background: #DCA;
+	background: light-dark(#DCA, #59452b);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 }
 .ui-layout-toggler:hover .content { /* mouse-over */
 	color: #009;
+	color: light-dark(#009, #8ab4f8);
 }
 
 /* masks are usually transparent - make them visible (must 'override' default) */
 .ui-layout-mask {
 	background: #C00 !important;
+	background: light-dark(#C00, #7a2020) !important;
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 	opacity: .20 !important;
 	filter: alpha(opacity=20) !important;
 }
@@ -520,6 +577,7 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 .lng_flag {
 	cursor: pointer;
 	border: 1px solid #000 !important;
+	border: 1px solid light-dark(#000, #adb5bd) !important;
 	height: 20px;
 	margin: 0px;
 }
@@ -527,7 +585,9 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 .lang_flag_bg {
 	/* to avoid that the stripes shine through a ghost image */
 	background:#fff;
+	background:light-dark(#fff, #252a30);
 	color:#000;
+	color:light-dark(#000, #e9ecef);
 	display: inline-block;
 }
 
@@ -606,40 +666,49 @@ input[type=button]:hover, input[type=submit]:hover, input[type=reset]:hover {
 .severity_1 {
 	/* Success */
 	color: DarkGreen;
+	color: light-dark(DarkGreen, #75d69c);
 }
 
 .severity_2 {
 	/* Informational */
 	color: CornflowerBlue;
+	color: light-dark(CornflowerBlue, #8dbbff);
 }
 
 .severity_3 {
 	/* Warning */
 	color: DarkGoldenRod;
+	color: light-dark(DarkGoldenRod, #f0c36d);
 }
 
 .severity_4 {
 	/* Error */
 	color: DarkRed;
+	color: light-dark(DarkRed, #ff8585);
 }
 
 .severity_5 {
 	/* Critical */
 	color: DarkMagenta;
+	color: light-dark(DarkMagenta, #e3a1ff);
 }
 
 /* Tabs */
 
 .tab-content {
 	color: #000;
+	color: light-dark(#000, #e9ecef);
 	background-color: #f5f5f5;
+	background-color: light-dark(#f5f5f5, #292f36);
 	padding : 15px;
 }
 
 .nav-link.active {
 	color: #000;
+	color: light-dark(#000, #e9ecef);
 	font-weight: bold;
 	background-color: #eeeeee !important;
+	background-color: light-dark(#eeeeee, #2a3036) !important;
 	border-radius: 0;
 }
 
@@ -672,4 +741,42 @@ img[src="img/arrow_back.png"], img[src="img/share.png"] {
 	        drop-shadow(-1px  1px 1px white)
 	        drop-shadow(-1px -1px 1px white)
 	        drop-shadow( 1px  1px 1px white);
+}
+
+/* Native light/dark canvas colors. The active side is selected by color-scheme. */
+body {
+	background-color: light-dark(#fbfbfb, #1d2228);
+	color: light-dark(#212529, #e9ecef);
+}
+
+#content_window {
+	background-color: light-dark(#fbfbfb, #1d2228);
+	color: light-dark(#212529, #e9ecef);
+}
+
+/* OID tree stuff */
+
+#oidtree {
+	color: light-dark(#212529, #e9ecef);
+}
+
+:root {
+	--oidplus-tree-hover-bg: light-dark(#FFE4CA, #563923);
+	--oidplus-tree-hover-color: light-dark(#000000, #ffffff);
+
+	--oidplus-tree-selected-bg: light-dark(#FFD5AA, #704a2e);
+	--oidplus-tree-selected-color: light-dark(#000000, #ffffff);
+}
+
+/* Hover */
+.jstree-default .jstree-anchor.jstree-hovered,
+.jstree-default .jstree-anchor:hover {
+	background: var(--oidplus-tree-hover-bg) !important;
+	color: var(--oidplus-tree-hover-color) !important;
+}
+
+/* Selected */
+.jstree-default .jstree-anchor.jstree-clicked {
+	background: var(--oidplus-tree-selected-bg) !important;
+	color: var(--oidplus-tree-selected-color) !important;
 }

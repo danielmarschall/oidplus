@@ -16,19 +16,72 @@ declare(strict_types=1);
 namespace phpseclib4\Math\BigInteger\Engines;
 
 use phpseclib4\Common\Functions\Strings;
-use phpseclib4\Exception\{BadConfigurationException, InvalidArgumentException, ResourceLimitException};
+use phpseclib4\Exception\{
+    BadConfigurationException,
+    DivisionByZeroException,
+    InvalidArgumentException,
+    ResourceLimitException
+};
+
+use function abs;
+use function array_key_exists;
+use function array_reverse;
+use function basename;
+use function bindec;
+use function ceil;
+use function chr;
+use function class_exists;
+use function count;
+use function decbin;
+use function hexdec;
+use function is_int;
+use function ltrim;
+use function max;
+use function method_exists;
+use function ord;
+use function preg_replace;
+use function random_bytes;
+use function str_pad;
+use function str_repeat;
+use function strlen;
+use function strpos;
+use function substr;
 
 /**
  * Base Engine.
  *
  * @author  Jim Wigginton <terrafrost@php.net>
+ *
+ * @method Engine add(Engine $y)
+ * @method Engine subtract(Engine $y)
+ * @method Engine multiply(Engine $x)
+ * @method array{Engine, Engine} divide(Engine $y)
+ * @method ?Engine modInverse(Engine $n)
+ * @method array{gcd: Engine, x: Engine, y: Engine} extendedGCD(Engine $n)
+ * @method Engine gcd(Engine $n)
+ * @method ?Engine modPow(Engine $e, Engine $n)
+ * @method ?Engine powMod(Engine $e, Engine $n)
+ * @method int compare(Engine $y)
+ * @method bool equals(Engine $x)
+ * @method Engine bitwise_and(Engine $x)
+ * @method Engine bitwise_or(Engine $x)
+ * @method Engine bitwise_xor(Engine $x)
+ * @method bool between(Engine $min, Engine $max)
+ * @method Engine pow(Engine $n)
+ * @method static Engine randomRange(Engine $min, Engine $max)
+ * @method static ?Engine randomRangePrime(Engine $min, Engine $max)
+ * @method static Engine min(Engine ...$nums)
+ * @method static Engine max(Engine ...$nums)
+ * @method static int scan1divide(Engine $r)
+ * @phpstan-consistent-constructor
  */
-abstract class Engine implements \JsonSerializable
+abstract class Engine implements \JsonSerializable, \Stringable
 {
     public const ENGINE_DIR = '';
     public const FAST_BITWISE = false;
 
-    /* final */ protected const PRIMES = [
+    /** @final */
+    protected const PRIMES = [
         3,   5,   7,   11,  13,  17,  19,  23,  29,  31,  37,  41,  43,  47,  53,  59,
         61,  67,  71,  73,  79,  83,  89,  97,  101, 103, 107, 109, 113, 127, 131, 137,
         139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227,
@@ -83,8 +136,6 @@ abstract class Engine implements \JsonSerializable
     protected bool $is_negative = false;
 
     /**
-     * Precision
-     *
      * @see static::setPrecision()
      */
     protected int $precision = -1;
@@ -98,11 +149,9 @@ abstract class Engine implements \JsonSerializable
     protected ?Engine $bitmask = null;
 
     /**
-     * Default constructor
-     *
      * $base is ignored if $x is an int or an instance of \GMP
      *
-     * @param int|numeric-string|\GMP $x integer Base-10 number or base-$base number if $base set.
+     * @param int|string|\GMP $x integer Base-10 number or base-$base number if $base set.
      */
     public function __construct(int|string|\GMP $x = '0', int $base = 10)
     {
@@ -122,14 +171,14 @@ abstract class Engine implements \JsonSerializable
 
         // '0' counts as empty() but when the base is 256 '0' is equal to ord('0') or 48
         // '0' is the only value like this per http://php.net/empty
-        if (empty($x) && (abs($base) != 256 || $x !== '0')) {
+        if (empty($x) && (abs($base) !== 256 || $x !== '0')) {
             return;
         }
 
         switch ($base) {
             case -256:
             case 256:
-                if ($base == -256 && (ord($x[0]) & 0x80)) {
+                if ($base === -256 && (ord($x[0]) & 0x80)) {
                     $this->value = ~$x;
                     $this->is_negative = true;
                 } else {
@@ -146,7 +195,7 @@ abstract class Engine implements \JsonSerializable
                 break;
             case -16:
             case 16:
-                if ($base > 0 && $x[0] == '-') {
+                if ($base > 0 && $x[0] === '-') {
                     $this->is_negative = true;
                     $x = substr($x, 1);
                 }
@@ -172,15 +221,15 @@ abstract class Engine implements \JsonSerializable
                 // (?<!^)(?:-).*: find any -'s that aren't at the beginning and then any characters that follow that
                 // (?<=^|-)0*: find any 0's that are preceded by the start of the string or by a - (ie. octals)
                 // [^-0-9].*: find any non-numeric characters and then any characters that follow that
-                $this->value = preg_replace('#(?<!^)-.*|(?<=^|-)0*|[^-0-9].*#s', '', (string) $x);
-                if (!strlen($this->value) || $this->value == '-') {
+                $this->value = preg_replace('#(?<!^)-.*|(?<=^|-)0*|[^-0-9].*#s', '', $x);
+                if (!strlen($this->value) || $this->value === '-') {
                     $this->value = '0';
                 }
                 $this->initialize($base);
                 break;
             case -2:
             case 2:
-                if ($base > 0 && $x[0] == '-') {
+                if ($base > 0 && $x[0] === '-') {
                     $this->is_negative = true;
                     $x = substr($x, 1);
                 }
@@ -286,6 +335,9 @@ abstract class Engine implements \JsonSerializable
         if ($this->compare(static::$zero[static::class]) < 0) {
             $temp = $this->abs();
             $temp = $temp->modInverse($n);
+            if ($temp === null) {
+                return null;
+            }
             return $this->normalize($n->subtract($temp));
         }
 
@@ -297,6 +349,7 @@ abstract class Engine implements \JsonSerializable
 
         $x = $x->compare(static::$zero[static::class]) < 0 ? $x->add($n) : $x;
 
+        // @phpstan-ignore smaller.alwaysFalse (BI-006: keep this post-extendedGCD guard rather than assume an overridable engine method cannot change receiver state.)
         return $this->compare(static::$zero[static::class]) < 0 ? $this->normalize($n->subtract($x)) : $this->normalize($x);
     }
 
@@ -323,6 +376,7 @@ abstract class Engine implements \JsonSerializable
      * __sleep / __wakeup were depreciated in PHP 8.5
      * Will be called, automatically, when unserialize() is called on a Math_BigInteger object.
      *
+     * @param array{hex: string, precision?: int} $data
      * @see self::__serialize()
      */
     public function __unserialize(array $data): void
@@ -337,11 +391,9 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * JSON Serialize
-     *
      * Will be called, automatically, when json_encode() is called on a BigInteger object.
      *
-     * @return array{hex: string, precision?: int]
+     * @return array{hex: string, precision?: int}
      */
     public function jsonSerialize(): mixed
     {
@@ -375,8 +427,6 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Set Precision
-     *
      * Some bitwise operations give different results depending on the precision being used.  Examples include left
      * shift, not, and rotates.
      */
@@ -396,8 +446,6 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Get Precision
-     *
      * Returns the precision if it exists, -1 if it doesn't
      */
     public function getPrecision(): int
@@ -406,8 +454,6 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Set Bitmask
-     *
      * @return static
      * @see self::setPrecision()
      */
@@ -421,16 +467,16 @@ abstract class Engine implements \JsonSerializable
      */
     public function bitwise_not(): Engine
     {
-        // calculuate "not" without regard to $this->precision
+        // calculate "not" without regard to $this->precision
         // (will always result in a smaller number.  ie. ~1 isn't 1111 1110 - it's 0)
         $temp = $this->toBytes();
-        if ($temp == '') {
+        if ($temp === '') {
             return $this->normalize(static::$zero[static::class]);
         }
         $pre_msb = decbin(ord($temp[0]));
         $temp = ~$temp;
         $msb = decbin(ord($temp[0]));
-        if (strlen($msb) == 8) {
+        if (strlen($msb) === 8) {
             $msb = substr($msb, strpos($msb, '0'));
         }
         $temp[0] = chr(bindec($msb));
@@ -459,7 +505,7 @@ abstract class Engine implements \JsonSerializable
      */
     protected static function base256_lshift(string &$x, int $shift): void
     {
-        if ($shift == 0) {
+        if ($shift === 0) {
             return;
         }
 
@@ -472,7 +518,7 @@ abstract class Engine implements \JsonSerializable
             $x[$i] = chr($temp & 0xFF);
             $carry = $temp >> 8;
         }
-        $carry = ($carry != 0) ? chr($carry) : '';
+        $carry = ($carry !== 0) ? chr($carry) : '';
         $x = $carry . $x . str_repeat(chr(0), $num_bytes);
     }
 
@@ -571,7 +617,15 @@ abstract class Engine implements \JsonSerializable
      */
     protected function powModOuter(Engine $e, Engine $n): ?Engine
     {
-        $n = isset($this->bitmask) && $this->bitmask->compare($n) < 0 ? $this->bitmask : $n->abs();
+        $n = $this->bitmask !== null && $this->bitmask->compare($n) < 0 ? $this->bitmask : $n->abs();
+
+        if ($n->equals(new static())) {
+            throw new DivisionByZeroException('Division by zero');
+        }
+
+        if ($n->equals(static::$one[static::class])) {
+            return $this->normalize(new static());
+        }
 
         if ($e->compare(new static()) < 0) {
             $e = $e->abs();
@@ -596,7 +650,7 @@ abstract class Engine implements \JsonSerializable
      * Sliding Window k-ary Modular Exponentiation
      *
      * Based on {@link http://www.cacr.math.uwaterloo.ca/hac/about/chap14.pdf#page=27 HAC 14.85} /
-     * {@link http://math.libtomcrypt.com/files/tommath.pdf#page=210 MPM 7.7}.  In a departure from those algorithims,
+     * {@link http://math.libtomcrypt.com/files/tommath.pdf#page=210 MPM 7.7}.  In a departure from those algorithms,
      * however, this function performs a modular reduction after every multiplication and squaring operation.
      * As such, this function has the same preconditions that the reductions being used do.
      *
@@ -607,7 +661,6 @@ abstract class Engine implements \JsonSerializable
     protected static function slidingWindow(Engine $x, Engine $e, Engine $n, string $class): Engine
     {
         static $window_ranges = [7, 25, 81, 241, 673, 1793]; // from BigInteger.java's oddModPow function
-        //static $window_ranges = [0, 7, 36, 140, 450, 1303, 3529]; // from MPM 7.3.1
 
         $e_bits = $e->toBits();
         $e_length = strlen($e_bits);
@@ -662,7 +715,6 @@ abstract class Engine implements \JsonSerializable
         }
 
         $temp = new $class();
-        /** @psalm-suppress UndefinedPropertyAssignment */
         $temp->value = static::reduce($result, $n_value, $class);
 
         return $temp;
@@ -738,9 +790,7 @@ abstract class Engine implements \JsonSerializable
             $min = $temp;
         }
 
-        if (!isset(static::$one[static::class])) {
-            static::$one[static::class] = new static(1);
-        }
+        static::$one[static::class] ??= new static(1);
 
         $max = $max->subtract($min->subtract(static::$one[static::class]));
 
@@ -786,9 +836,7 @@ abstract class Engine implements \JsonSerializable
      */
     protected static function randomRangePrimeInner(Engine $x, Engine $min, Engine $max): ?Engine
     {
-        if (!isset(static::$two[static::class])) {
-            static::$two[static::class] = new static('2');
-        }
+        static::$two[static::class] ??= new static('2');
 
         $x->make_odd();
         if ($x->compare($max) > 0) {
@@ -888,7 +936,7 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Checks a numer to see if it's prime
+     * Checks a number to see if it's prime
      *
      * Assuming the $t parameter is not set, this function has an error rate of 2**-80.  The main motivation for the
      * $t parameter is distributability.  BigInteger::randomPrime() can be distributed across multiple pageloads
@@ -905,9 +953,16 @@ abstract class Engine implements \JsonSerializable
             throw new ResourceLimitException("Primality testing is not supported for numbers larger than 8196 bits ($length)");
         }
 
-        if (!isset($t)) {
-            $t = $this->setupIsPrime();
+        // 0, 1 and negative numbers are not prime; 2 is, but the Miller-Rabin
+        // loop in testPrimality() has no valid base to pick for it
+        if ($this->compare(static::$two[static::class]) < 0) {
+            return false;
         }
+        if ($this->equals(static::$two[static::class])) {
+            return true;
+        }
+
+        $t ??= $this->setupIsPrime();
         return $this->testPrimality($t);
     }
 
@@ -947,7 +1002,6 @@ abstract class Engine implements \JsonSerializable
             $g = $g->multiply(static::$two[static::class]);
         }
         // if (g^n==num) num is a power of 2, we're lucky, end of job
-        // == 0 bccomp(bcpow($g, $n), $n->value)==0
         if ($g->pow($n)->equals($this) > 0) {
             $root = $g;
             return $this->normalize($root);
@@ -977,7 +1031,7 @@ abstract class Engine implements \JsonSerializable
             }
         }
 
-        if ($comp == 1) {
+        if ($g->pow($n)->compare($this) > 0) {
             $g = $g->subtract($step);
         }
 
@@ -997,10 +1051,17 @@ abstract class Engine implements \JsonSerializable
 
     /**
      * Return the minimum BigInteger between an arbitrary number of BigIntegers.
+     *
+     * @template T of Engine
+     * @param list<T> $nums
+     * @return T
      */
     protected static function minHelper(array $nums): Engine
     {
-        if (count($nums) == 1) {
+        if (!count($nums)) {
+            throw new InvalidArgumentException('min() expects at least one BigInteger');
+        }
+        if (count($nums) === 1) {
             return $nums[0];
         }
         $min = $nums[0];
@@ -1011,11 +1072,18 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Return the minimum BigInteger between an arbitrary number of BigIntegers.
+     * Return the maximum BigInteger between an arbitrary number of BigIntegers.
+     *
+     * @template T of Engine
+     * @param list<T> $nums
+     * @return T
      */
     protected static function maxHelper(array $nums): Engine
     {
-        if (count($nums) == 1) {
+        if (!count($nums)) {
+            throw new InvalidArgumentException('max() expects at least one BigInteger');
+        }
+        if (count($nums) === 1) {
             return $nums[0];
         }
         $max = $nums[0];
@@ -1026,8 +1094,6 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Create Recurring Modulo Function
-     *
      * Sometimes it may be desirable to do repeated modulos with the same number outside of
      * modular exponentiation
      */
@@ -1046,7 +1112,6 @@ abstract class Engine implements \JsonSerializable
                 return $r;
             };');
         }
-        /** @psalm-suppress UndefinedThisPropertyFetch */
         $n = $this->value;
         return eval('return function(' . static::class . ' $x) use ($n, $fqengine, $class) {
             $r = new $class();
@@ -1089,6 +1154,13 @@ abstract class Engine implements \JsonSerializable
             $d = $temp->subtract($b->multiply($q));
         }
 
+        // the remainders take the sign of the numbers, but the gcd is positive
+        if ($u->isNegative()) {
+            $u = $u->negate();
+            $a = $a->negate();
+            $b = $b->negate();
+        }
+
         return [
             'gcd' => $u,
             'x' => $a,
@@ -1097,8 +1169,6 @@ abstract class Engine implements \JsonSerializable
     }
 
     /**
-     * Bitwise Split
-     *
      * Splits BigInteger's into chunks of $split bits
      *
      * @return Engine[]
@@ -1111,7 +1181,8 @@ abstract class Engine implements \JsonSerializable
 
         $mask = static::$one[static::class]->bitwise_leftShift($split)->subtract(static::$one[static::class]);
 
-        $num = clone $this;
+        // like the PHP engines, this splits the magnitude, as >> never shifts a negative number down to zero
+        $num = $this->isNegative() ? $this->abs() : clone $this;
 
         $vals = [];
         while (!$num->equals(static::$zero[static::class])) {
@@ -1124,6 +1195,8 @@ abstract class Engine implements \JsonSerializable
 
     /**
      * Logical And
+     *
+     * @return static
      */
     protected function bitwiseAndHelper(Engine $x): Engine
     {
@@ -1140,6 +1213,8 @@ abstract class Engine implements \JsonSerializable
 
     /**
      * Logical Or
+     *
+     * @return static
      */
     protected function bitwiseOrHelper(Engine $x): Engine
     {
@@ -1156,6 +1231,8 @@ abstract class Engine implements \JsonSerializable
 
     /**
      * Logical Exclusive Or
+     *
+     * @return static
      */
     protected function bitwiseXorHelper(Engine $x): Engine
     {
@@ -1169,4 +1246,28 @@ abstract class Engine implements \JsonSerializable
         $right = str_pad($right, $length, chr(0), STR_PAD_LEFT);
         return $this->normalize(new static($left ^ $right, -256));
     }
+
+    abstract protected function initialize(int $base): void;
+
+    abstract protected function make_odd(): void;
+
+    abstract public static function isValidEngine(): bool;
+
+    abstract public function toString(): string;
+
+    abstract public function toBytes(bool $twos_compliment = false): string;
+
+    abstract public function isOdd(): bool;
+
+    abstract public function isNegative(): bool;
+
+    abstract public function testBit(int $x): bool;
+
+    abstract public function abs(): Engine;
+
+    abstract public function negate(): Engine;
+
+    abstract public function bitwise_leftShift(int $shift): Engine;
+
+    abstract public function bitwise_rightShift(int $shift): Engine;
 }

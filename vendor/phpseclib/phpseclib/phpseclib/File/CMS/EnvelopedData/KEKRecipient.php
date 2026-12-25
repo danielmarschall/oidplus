@@ -21,16 +21,12 @@ use phpseclib4\Exception\UnsupportedAlgorithmException;
 use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\{Constructed, Maps};
 
-class KEKRecipient extends Recipient implements DerivableKey
+class KEKRecipient extends Recipient implements DerivableKey, SearchableKey
 {
-    /** @psalm-suppress PossiblyUnusedMethod */
     protected static function loadString(string $encoded): Constructed
     {
-        //ASN1::disableCacheInvalidation();
         $decoded = ASN1::decodeBER($encoded);
-        $recipient = ASN1::map($decoded, Maps\KEKRecipientInfo::MAP);
-        //ASN1::enableCacheInvalidation();
-        return $recipient;
+        return ASN1::mapConstructed($decoded, Maps\KEKRecipientInfo::MAP);
     }
 
     public function withKey(#[\SensitiveParameter] string $key): self
@@ -52,18 +48,13 @@ class KEKRecipient extends Recipient implements DerivableKey
                 throw new UnsupportedAlgorithmException($this->recipient['keyEncryptionAlgorithm']['algorithm'] . ' is not a supported algorithm');
         }
 
-        //if (!$this->cms instanceof Constructed) {
         $this->cms->cek = $cek;
-        //}
 
         return $this;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function toString(): string
     {
-        $recipient = ASN1::encodeDER($this->recipient, Maps\KEKRecipientInfo::MAP);
-
-        return $recipient;
+        return ASN1::encodeDER($this->recipient, Maps\KEKRecipientInfo::MAP);
     }
 }

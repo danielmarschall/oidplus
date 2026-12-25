@@ -211,7 +211,7 @@ class OIDplusGui extends OIDplusBaseClass {
 	 * @return string
 	 */
 	public function tabBarElement(string $id, string $title, bool $active): string {
-		// data-bs-toggle is for Bootstrap 5
+		// data-bs-toggle is for Bootstrap 5+
 		return '<li class="nav-item"><a class="nav-link'.($active ? ' active' : '').'" id="'.$id.'-tab" data-bs-toggle="tab" href="#'.$id.'" role="tab" aria-controls="'.$id.'" aria-selected="'.($active ? 'true' : 'false').'">'.$title.'</a></li>';
 	}
 
@@ -278,16 +278,81 @@ class OIDplusGui extends OIDplusBaseClass {
 		$nbc = OIDplus::insideSetup() ? '1' : '0';
 
 		// CSS/JS used by the bundled plugins. If third partys plugin need other CSS/JS, they must include them by implementing htmlHeaderUpdate()
+
+		$bootstrap_bundle_url =
+		    OIDplus::webpath(null, OIDplus::PATH_RELATIVE) .
+		    'oidplus.min.js.php?noBaseConfig='.$nbc.
+		    '&file=vendor/twbs/bootstrap/dist/js/bootstrap.bundle.min.js';
+
+		$head_elems[] = '<script type="module">
+		    const bootstrapUrl = new URL('.json_encode($bootstrap_bundle_url).', document.baseURI).href;
+		    let ToastClass = null;
+		    let bootstrapFailed = false;
+		    const pendingToasts = [];
+		    const container = document.createElement("div");
+		    container.id = "oidplus-toast-container";
+		    container.className = "toast-container position-fixed top-0 start-50 translate-middle-x p-3";
+		    container.setAttribute("aria-live", "polite");
+		    container.setAttribute("aria-atomic", "true");
+		    document.body.appendChild(container);
+		    function showToast(message) {
+		        const element = document.createElement("div");
+		        element.className = "toast";
+		        element.setAttribute("role", "status");
+		        const body = document.createElement("div");
+		        body.className = "toast-body d-flex align-items-center gap-2";
+		        const text = document.createElement("span");
+		        text.className = "flex-grow-1";
+		        text.textContent = message;
+		        const close = document.createElement("button");
+		        close.type = "button";
+		        close.className = "btn-close";
+		        close.setAttribute("data-bs-dismiss", "toast");
+		        close.setAttribute("aria-label", "Close");
+		        body.append(text, close);
+		        element.appendChild(body);
+		        container.appendChild(element);
+		        const toast = new ToastClass(element, {
+		            autohide: true,
+		            delay: 5000
+		        });
+		        element.addEventListener("hidden.bs.toast", () => {
+		            toast.dispose();
+		            element.remove();
+		        }, { once: true });
+		        toast.show();
+		    }
+		    // Synchronous event handler registration.
+		    document.addEventListener("oidplus:success-toast", event => {
+		        const message = event.detail.message;
+		        if (bootstrapFailed) {
+		            window.alert(message);
+		        } else if (ToastClass) {
+		            showToast(message);
+		        } else {
+		            pendingToasts.push(message);
+		        }
+		    });
+		    // Load Bootstrap 6 exactly once.
+		    try {
+		        const bootstrap = await import(bootstrapUrl);
+		        ToastClass = bootstrap.Toast;
+		        pendingToasts.splice(0).forEach(showToast);
+		    } catch (error) {
+		        console.error("Could not load Bootstrap 6:", error);
+		        bootstrapFailed = true;
+		        pendingToasts.splice(0).forEach(window.alert);
+		    }
+		</script>';
+
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/components/jquery/jquery.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=includes/jquery4-polyfills.js"></script>';
-		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/twbs/bootstrap/dist/js/bootstrap.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/vakata/jstree/dist/jstree.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/tinymce/tinymce/tinymce.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/components/jqueryui/jquery-ui.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/gedmarc/layout/dist/jquery.layout_and_plugins.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/spamspan/spamspan/spamspan.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/emn178/js-sha3/src/sha3.min.js"></script>';
-		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=vendor/script47/bs5-utils/dist/js/Bs5Utils.min.js"></script>';
 		$head_elems[] = '<script src="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.js.php?noBaseConfig='.$nbc.'&file=base"></script>';
 
 		$head_elems[] = '<link rel="stylesheet" href="'.htmlentities(OIDplus::webpath(null, OIDplus::PATH_RELATIVE)).'oidplus.min.css.php?noBaseConfig='.$nbc.'&file=vendor/vakata/jstree/dist/themes/default/style.min.css">';

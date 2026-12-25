@@ -33,23 +33,57 @@ declare(strict_types=1);
 
 namespace phpseclib4\Crypt;
 
+use phpseclib4\Crypt\Common\Traits\PKCS12Helper;
 use phpseclib4\Exception\{
     BadMethodCallException,
     InvalidStateException,
     LengthException,
+    ResourceLimitException,
     UnexpectedValueException,
     UnsupportedAlgorithmException,
     UnsupportedValueException
 };
 use phpseclib4\Math\{BigInteger, PrimeField};
 
+use function abs;
+use function array_values;
+use function ceil;
+use function chr;
+use function chunk_split;
+use function count;
+use function fmod;
+use function fseek;
+use function ftell;
+use function hash;
+use function hash_final;
+use function hash_hmac;
+use function hash_init;
+use function hash_update_stream;
+use function in_array;
+use function intval;
+use function is_array;
+use function is_resource;
+use function is_string;
+use function max;
+use function pack;
+use function preg_match;
+use function rewind;
+use function str_pad;
+use function str_repeat;
+use function str_replace;
+use function str_split;
+use function strlen;
+use function strtolower;
+use function substr;
+use function unpack;
+
 /**
  * @author  Jim Wigginton <terrafrost@php.net>
  * @author  Andreas Fischer <bantu@phpbb.com>
  */
-class Hash
+class Hash implements \Stringable
 {
-    use Common\Traits\PKCS12Helper;
+    use PKCS12Helper;
 
     /**
      * Padding Types
@@ -67,8 +101,6 @@ class Hash
     public const PADDING_SHAKE = 3;
 
     /**
-     * Padding Type
-     *
      * Only used by SHA3
      */
     private int $paddingType = 0;
@@ -90,32 +122,29 @@ class Hash
     /**
      * Hash Algorithm
      *
+     * @var string|array{class-string<self>, string}
      * @see self::setHash()
      */
     private string|array $algo;
 
     /**
-     * Key
-     *
      * @see self::setKey()
      */
     private ?string $key = null;
 
     /**
-     * Nonce
-     *
      * @see self::setNonce()
      */
     private ?string $nonce = null;
 
     /**
      * Hash Parameters
+     *
+     * @var array{}|array{capacity: int, rate: int, length: int, padding: int}
      */
     private array $parameters = [];
 
     /**
-     * Computed Key
-     *
      * @see self::_computeKey()
      */
     private ?string $computedKey = null;
@@ -139,8 +168,6 @@ class Hash
     private string $ipad;
 
     /**
-     * Recompute AES Key
-     *
      * Used only for umac
      *
      * @see self::hash()
@@ -161,9 +188,6 @@ class Hash
      */
     private string $pad;
 
-    /**
-     * Block Size
-     */
     private int $blockSize;
 
     /**#@+
@@ -180,16 +204,6 @@ class Hash
     private static PrimeField\Integer $maxwordrange128;
     /**#@-*/
 
-    /**#@+
-     * AES_CMAC variables
-     */
-    //private string $k1;
-    //private string $k2;
-    /**#@-*/
-
-    /**
-     * Default Constructor.
-     */
     public function __construct(string $hash = 'sha256')
     {
         $this->setHash($hash);
@@ -215,8 +229,9 @@ class Hash
     public function setNonce(?string $nonce = null): void
     {
         switch (true) {
-            case !is_string($nonce):
-            case strlen($nonce) > 0 && strlen($nonce) <= 16:
+            case $this->key === null:
+            case !isset($nonce):
+            case $nonce !== '' && strlen($nonce) <= 16:
                 $this->recomputeAESKey = true;
                 $this->nonce = $nonce;
                 return;
@@ -237,7 +252,7 @@ class Hash
      */
     private function computeKey(): void
     {
-        if (!isset($this->key)) {
+        if ($this->key === null) {
             $this->computedKey = null;
             return;
         }
@@ -350,10 +365,7 @@ class Hash
             default => 1024
         };
 
-        if (in_array(substr($hash, 0, 5), ['shake', 'kecca'])) {
-            //preg_match('#(\d+)$#', $hash, $matches);
-            //$this->parameters['capacity'] = 2 * $matches[1]; // 1600 - $this->blockSize
-            //$this->parameters['rate'] = 1600 - $this->parameters['capacity']; // == $this->blockSize
+        if (in_array(substr($hash, 0, 5), ['shake', 'kecca'], true)) {
             if (!$this->paddingType) {
                 $this->paddingType = self::PADDING_SHA3;
             }
@@ -363,7 +375,7 @@ class Hash
                 'length' => $this->length,
                 'padding' => $this->paddingType,
             ];
-            $hash = ['phpseclib4\Crypt\Hash', PHP_INT_SIZE == 8 ? 'sha3_64' : 'sha3_32'];
+            $hash = [self::class, PHP_INT_SIZE === 8 ? 'sha3_64' : 'sha3_32'];
         }
 
         if (is_array($hash)) {
@@ -405,7 +417,6 @@ class Hash
      */
     private function pdf(): string
     {
-        //$k = $this->key;
         $nonce = $this->nonce;
         $taglen = $this->length;
 
@@ -414,7 +425,7 @@ class Hash
         //
         if ($taglen <= 8) {
             $last = strlen($nonce) - 1;
-            $mask = $taglen == 4 ? "\3" : "\1";
+            $mask = $taglen === 4 ? "\3" : "\1";
             $index = $nonce[$last] & $mask;
             $nonce[$last] = $nonce[$last] ^ $index;
         }
@@ -459,7 +470,6 @@ class Hash
         // Define total key needed for all iterations using KDF.
         // L1Key reuses most key material between iterations.
         //
-        //$L1Key  = $this->kdf(1, 1024 + ($iters - 1) * 16);
         $L1Key  = $this->kdf(1, (1024 + ($iters - 1)) * 16);
         $L2Key  = $this->kdf(2, $iters * 24);
         $L3Key1 = $this->kdf(3, $iters * 64);
@@ -512,24 +522,24 @@ class Hash
 
         for ($i = 0; $i < count($m) - 1; $i++) {
             $m[$i] = pack('N*', ...unpack('V*', $m[$i])); // ENDIAN-SWAP
-            $y .= PHP_INT_SIZE == 8 ?
-                static::nh64($k, $m[$i], $length) :
-                static::nh32($k, $m[$i], $length);
+            $y .= PHP_INT_SIZE === 8 ?
+                self::nh64($k, $m[$i], $length) :
+                self::nh32($k, $m[$i], $length);
         }
 
         //
         // For the last chunk: pad to 32-byte boundary, endian-adjust,
         // NH hash and add bit-length.  Concatenate the result to Y.
         //
-        $length = count($m) ? strlen($m[$i]) : 0;
+        $length = strlen($m[$i] ?? '');
         $pad = 32 - ($length % 32);
         $pad = max(32, $length + $pad % 32);
         $m[$i] = str_pad($m[$i] ?? '', $pad, "\0"); // zeropad
         $m[$i] = pack('N*', ...unpack('V*', $m[$i])); // ENDIAN-SWAP
 
-        $y .= PHP_INT_SIZE == 8 ?
-            static::nh64($k, $m[$i], $length * 8) :
-            static::nh32($k, $m[$i], $length * 8);
+        $y .= PHP_INT_SIZE === 8 ?
+            self::nh64($k, $m[$i], $length * 8) :
+            self::nh32($k, $m[$i], $length * 8);
 
         return $y;
     }
@@ -827,7 +837,7 @@ class Hash
         // Define constants used for fixing out-of-range words
         //
         $wordbytes = $wordbits >> 3;
-        if ($wordbits == 128) {
+        if ($wordbits === 128) {
             $factory = self::$factory128;
             $offset = self::$offset128;
             $marker = self::$marker128;
@@ -884,9 +894,8 @@ class Hash
             $y = $y->add($m_i->multiply($k_i));
         }
         $y = str_pad(substr($y->toBytes(), -4), 4, "\0", STR_PAD_LEFT);
-        $y = $y ^ $k2;
 
-        return $y;
+        return $y ^ $k2;
     }
 
     /**
@@ -902,16 +911,16 @@ class Hash
         $algo = $this->algo;
         // https://www.rfc-editor.org/rfc/rfc4493.html
         // https://en.wikipedia.org/wiki/One-key_MAC
-        if ($algo == 'aes_cmac') {
+        if ($algo === 'aes_cmac') {
             if (is_resource($text)) {
                 throw new UnexpectedValueException('aes_cmac only works with strings');
             }
             $constZero = "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
             if ($this->recomputeAESKey) {
-                if (!is_string($this->key)) {
+                if ($this->key === null) {
                     throw new InvalidStateException('No key has been set');
                 }
-                if (strlen($this->key) != 16) {
+                if (strlen($this->key) !== 16) {
                     throw new LengthException('Key must be 16 bytes long');
                 }
                 // Algorithm Generate_Subkey
@@ -920,22 +929,19 @@ class Hash
                 $this->c->setKey($this->key);
                 $this->c->disablePadding();
                 $l = $this->c->encrypt($constZero);
-                $msb = ($l & "\x80") == "\x80";
+                $msb = ($l & "\x80") === "\x80";
                 $l = new BigInteger($l, 256);
                 $l->setPrecision(128);
                 $l = $l->bitwise_leftShift(1)->toBytes();
                 // make it constant time
                 $k1 = $msb ? $l ^ $constRb : $l | $constZero;
 
-                $msb = ($k1 & "\x80") == "\x80";
+                $msb = ($k1 & "\x80") === "\x80";
                 $k2 = new BigInteger($k1, 256);
                 $k2->setPrecision(128);
                 $k2 = $k2->bitwise_leftShift(1)->toBytes();
                 // make it constant time
                 $k2 = $msb ? $k2 ^ $constRb : $k2 | $constZero;
-
-                //$this->k1 = $k1;
-                //$this->k2 = $k2;
             }
 
             $len = strlen($text);
@@ -943,17 +949,19 @@ class Hash
             $M = strlen($text) ? str_split($text, $const_Bsize) : [''];
 
             // Step 2
-            $n = ceil($len / $const_Bsize);
+            $n = (int) ceil($len / $const_Bsize);
             // Step 3
-            if ($n == 0) {
+            if ($n === 0) {
                 $n = 1;
                 $flag = false;
             } else {
-                $flag = $len % $const_Bsize == 0;
+                $flag = $len % $const_Bsize === 0;
             }
             // Step 4
             $M_last = $flag ?
+                // @phpstan-ignore variable.undefined (recomputeAESKey is always true in the aes_cmac branch, so $k1 was assigned above; only the umac branch sets it false, and setHash()/setKey()/setNonce() reset it to true)
                 $M[$n - 1] ^ $k1 :
+                // @phpstan-ignore variable.undefined (recomputeAESKey is always true in the aes_cmac branch, so $k2 was assigned above; only the umac branch sets it false, and setHash()/setKey()/setNonce() reset it to true)
                 self::OMAC_padding($M[$n - 1], $const_Bsize) ^ $k2;
             // Step 5
             $x = $constZero;
@@ -966,18 +974,18 @@ class Hash
             $y = $M_last ^ $x;
             return $c->encrypt($y);
         }
-        if ($algo == 'umac') {
+        if ($algo === 'umac') {
             if (is_resource($text)) {
                 throw new UnexpectedValueException('umac only works with strings');
             }
             if ($this->recomputeAESKey) {
-                if (!is_string($this->nonce)) {
+                if ($this->nonce === null) {
                     throw new InvalidStateException('No nonce has been set');
                 }
-                if (!is_string($this->key)) {
+                if ($this->key === null) {
                     throw new InvalidStateException('No key has been set');
                 }
-                if (strlen($this->key) != 16) {
+                if (strlen($this->key) !== 16) {
                     throw new LengthException('Key must be 16 bytes long');
                 }
 
@@ -1022,10 +1030,10 @@ class Hash
         }
 
         if (is_array($algo)) {
-            if (is_resource($algo)) {
+            if (is_resource($text)) {
                 throw new UnsupportedValueException($this->hashParam . ' only works with strings');
             }
-            if (empty($this->key) || !is_string($this->key)) {
+            if ($this->key === null) {
                 return substr($algo($text, ...array_values($this->parameters)), 0, $this->length);
             }
 
@@ -1045,14 +1053,14 @@ class Hash
         if (is_resource($text)) {
             $pos = ftell($text);
             rewind($text);
-            $ctx = !empty($this->key) || is_string($this->key) ?
+            $ctx = $this->key !== null ?
                 hash_init($algo, HASH_HMAC, $this->computedKey) :
                 hash_init($algo);
             hash_update_stream($ctx, $text);
             fseek($text, $pos);
             $output = hash_final($ctx, true);
         } else {
-            $output = !empty($this->key) || is_string($this->key) ?
+            $output = $this->key !== null ?
                 hash_hmac($algo, $text, $this->computedKey, true) :
                 hash($algo, $text, true);
         }
@@ -1108,10 +1116,9 @@ class Hash
                 $temp = chr(0x1F) . str_repeat("\0", $padLength - 1);
                 $temp[$padLength - 1] = $temp[$padLength - 1] | chr(0x80);
                 return $temp;
-            //case self::PADDING_SHA3:
             default:
                 // from https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf#page=36
-                return $padLength == 1 ? chr(0x86) : chr(0x06) . str_repeat("\0", $padLength - 2) . chr(0x80);
+                return $padLength === 1 ? chr(0x86) : chr(0x06) . str_repeat("\0", $padLength - 2) . chr(0x80);
         }
     }
 
@@ -1134,8 +1141,6 @@ class Hash
      * defined as "the KECCAK instance with KECCAK-f[1600] as the underlying permutation and
      * capacity c". This is relevant because, altho the KECCAK standard defines a mode
      * (KECCAK-f[800]) designed for 32-bit machines that mode is incompatible with SHA3
-     *
-     * @psalm-suppress UnusedMethod
      */
     private static function sha3_32(string $p, int $c, int $r, int $d, int $padType): string
     {
@@ -1143,7 +1148,7 @@ class Hash
         $padLength = $block_size - (strlen($p) % $block_size);
         $num_ints = $block_size >> 2;
 
-        $p .= static::sha3_pad($padLength, $padType);
+        $p .= self::sha3_pad($padLength, $padType);
 
         $s = [
             [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
@@ -1161,24 +1166,24 @@ class Hash
             for ($i = 1; $i <= $num_ints; $i += 2) {
                 $s[$x][$y][0] ^= $pi[$i + 1];
                 $s[$x][$y][1] ^= $pi[$i];
-                if (++$y == 5) {
+                if (++$y === 5) {
                     $y = 0;
                     $x++;
                 }
             }
-            static::processSHA3Block32($s);
+            self::processSHA3Block32($s);
         }
 
         $z = '';
         $i = $j = 0;
         while (strlen($z) < $d) {
             $z .= pack('V2', $s[$i][$j][1], $s[$i][$j++][0]);
-            if ($j == 5) {
+            if ($j === 5) {
                 $j = 0;
                 $i++;
-                if ($i == 5) {
+                if ($i === 5) {
                     $i = 0;
-                    static::processSHA3Block32($s);
+                    self::processSHA3Block32($s);
                 }
             }
         }
@@ -1188,6 +1193,8 @@ class Hash
 
     /**
      * 32-bit block processing method for SHA3
+     *
+     * @param list<list<array{int, int}>> $s
      */
     private static function processSHA3Block32(array &$s): void
     {
@@ -1237,7 +1244,7 @@ class Hash
                     $s[0][$i][0] ^ $s[1][$i][0] ^ $s[2][$i][0] ^ $s[3][$i][0] ^ $s[4][$i][0],
                     $s[0][$i][1] ^ $s[1][$i][1] ^ $s[2][$i][1] ^ $s[3][$i][1] ^ $s[4][$i][1],
                 ];
-                $rotated[] = static::rotateLeft32($parity[$i], 1);
+                $rotated[] = self::rotateLeft32($parity[$i], 1);
             }
 
             $temp = [
@@ -1249,8 +1256,7 @@ class Hash
             ];
             for ($i = 0; $i < 5; $i++) {
                 for ($j = 0; $j < 5; $j++) {
-                    $s[$i][$j][0] ^= $temp[$j][0];
-                    $s[$i][$j][1] ^= $temp[$j][1];
+                    $s[$i][$j] = [$s[$i][$j][0] ^ $temp[$j][0], $s[$i][$j][1] ^ $temp[$j][1]];
                 }
             }
 
@@ -1259,7 +1265,7 @@ class Hash
             // rho and pi steps
             for ($i = 0; $i < 5; $i++) {
                 for ($j = 0; $j < 5; $j++) {
-                    $st[(2 * $i + 3 * $j) % 5][$j] = static::rotateLeft32($s[$j][$i], $rotationOffsets[$j][$i]);
+                    $st[(2 * $i + 3 * $j) % 5][$j] = self::rotateLeft32($s[$j][$i], $rotationOffsets[$j][$i]);
                 }
             }
 
@@ -1288,13 +1294,15 @@ class Hash
             }
 
             // iota step
-            $s[0][0][0] ^= $roundConstants[$round][0];
-            $s[0][0][1] ^= $roundConstants[$round][1];
+            $s[0][0] = [$s[0][0][0] ^ $roundConstants[$round][0], $s[0][0][1] ^ $roundConstants[$round][1]];
         }
     }
 
     /**
      * Rotate 32-bit int
+     *
+     * @param array{int, int} $x
+     * @return array{int, int}
      */
     private static function rotateLeft32(array $x, int $shift): array
     {
@@ -1314,15 +1322,13 @@ class Hash
 
     /**
      * Pure-PHP 64-bit implementation of SHA3
-     *
-     * @psalm-suppress UnusedMethod
      */
     private static function sha3_64(string $p, int $c, int $r, int $d, int $padType): string
     {
         $block_size = $r >> 3;
         $padLength = $block_size - (strlen($p) % $block_size);
 
-        $p .= static::sha3_pad($padLength, $padType);
+        $p .= self::sha3_pad($padLength, $padType);
 
         $s = [
             [0, 0, 0, 0, 0],
@@ -1339,24 +1345,24 @@ class Hash
             $x = $y = 0;
             foreach ($pi as $subpi) {
                 $s[$x][$y++] ^= $subpi;
-                if ($y == 5) {
+                if ($y === 5) {
                     $y = 0;
                     $x++;
                 }
             }
-            static::processSHA3Block64($s);
+            self::processSHA3Block64($s);
         }
 
         $z = '';
         $i = $j = 0;
         while (strlen($z) < $d) {
             $z .= pack('P', $s[$i][$j++]);
-            if ($j == 5) {
+            if ($j === 5) {
                 $j = 0;
                 $i++;
-                if ($i == 5) {
+                if ($i === 5) {
                     $i = 0;
-                    static::processSHA3Block64($s);
+                    self::processSHA3Block64($s);
                 }
             }
         }
@@ -1366,6 +1372,8 @@ class Hash
 
     /**
      * 64-bit block processing method for SHA3
+     *
+     * @param list<list<int>> $s
      */
     private static function processSHA3Block64(array &$s): void
     {
@@ -1411,16 +1419,20 @@ class Hash
                 $parity[] = $s[0][$i] ^ $s[1][$i] ^ $s[2][$i] ^ $s[3][$i] ^ $s[4][$i];
             }
             $temp = [
-                $parity[4] ^ static::rotateLeft64($parity[1], 1),
-                $parity[0] ^ static::rotateLeft64($parity[2], 1),
-                $parity[1] ^ static::rotateLeft64($parity[3], 1),
-                $parity[2] ^ static::rotateLeft64($parity[4], 1),
-                $parity[3] ^ static::rotateLeft64($parity[0], 1),
+                $parity[4] ^ self::rotateLeft64($parity[1], 1),
+                $parity[0] ^ self::rotateLeft64($parity[2], 1),
+                $parity[1] ^ self::rotateLeft64($parity[3], 1),
+                $parity[2] ^ self::rotateLeft64($parity[4], 1),
+                $parity[3] ^ self::rotateLeft64($parity[0], 1),
             ];
             for ($i = 0; $i < 5; $i++) {
-                for ($j = 0; $j < 5; $j++) {
-                    $s[$i][$j] ^= $temp[$j];
-                }
+                $s[$i] = [
+                    $s[$i][0] ^ $temp[0],
+                    $s[$i][1] ^ $temp[1],
+                    $s[$i][2] ^ $temp[2],
+                    $s[$i][3] ^ $temp[3],
+                    $s[$i][4] ^ $temp[4],
+                ];
             }
 
             $st = $s;
@@ -1428,7 +1440,7 @@ class Hash
             // rho and pi steps
             for ($i = 0; $i < 5; $i++) {
                 for ($j = 0; $j < 5; $j++) {
-                    $st[(2 * $i + 3 * $j) % 5][$j] = static::rotateLeft64($s[$j][$i], $rotationOffsets[$j][$i]);
+                    $st[(2 * $i + 3 * $j) % 5][$j] = self::rotateLeft64($s[$j][$i], $rotationOffsets[$j][$i]);
                 }
             }
 
@@ -1458,8 +1470,6 @@ class Hash
     }
 
     /**
-     *  OMAC Padding
-     *
      * @link https://www.rfc-editor.org/rfc/rfc4493.html#section-2.4
      */
     private static function OMAC_padding(string $m, int $length): string
@@ -1471,7 +1481,7 @@ class Hash
     /**
      *  __toString() magic method
      */
-    public function __toString()
+    public function __toString(): string
     {
         return $this->getHash();
     }
@@ -1483,8 +1493,14 @@ class Hash
         string $salt,
         int $iterationCount
     ): void {
-        if (!isset($this->blockSize)) {
+        if ($this->algo === 'umac' || $this->algo === 'aes_cmac') {
             throw new BadMethodCallException($this->hashParam . ' cannot be used with the PKCS#12 KDF');
+        }
+
+        // the same upper bound as SymmetricKey::setPassword(). PFX::load() passes the iteration count from the file
+        // being loaded so without this an untrusted PFX could make that take hours
+        if ($iterationCount > 5000000) {
+            throw new ResourceLimitException('Iteration count too high');
         }
 
         $password = "\0" . chunk_split($password, 1, "\0") . "\0";
@@ -1495,11 +1511,14 @@ class Hash
 
         $d = str_repeat("\3", $v);
 
-        $s = $saltLength ? str_repeat($salt, (int) ceil($v / $saltLength)) : '';
-        $s = substr($s, 0, $v);
+        // S and P are v * ceil(length / v) bytes long - not just v bytes - so long salts and passwords aren't truncated
+        $sLength = $v * (int) ceil($saltLength / $v);
+        $s = $saltLength ? str_repeat($salt, (int) ceil($sLength / $saltLength)) : '';
+        $s = substr($s, 0, $sLength);
 
-        $p = $passLength ? str_repeat($password, (int) ceil($v / $passLength)) : '';
-        $p = substr($p, 0, $v);
+        $pLength = $v * (int) ceil($passLength / $v);
+        $p = str_repeat($password, (int) ceil($pLength / $passLength));
+        $p = substr($p, 0, $pLength);
 
         $i = $s . $p;
 

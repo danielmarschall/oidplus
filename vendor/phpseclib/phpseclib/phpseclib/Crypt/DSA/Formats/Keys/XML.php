@@ -22,21 +22,25 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\DSA\Formats\Keys;
 
 use phpseclib4\Common\Functions\Strings;
-use phpseclib4\Exception\{BadConfigurationException, UnexpectedValueException};
+use phpseclib4\Exception\{BadConfigurationException, UnexpectedValueException, UnsupportedValueException};
 use phpseclib4\Math\BigInteger;
+
+use function class_exists;
+use function libxml_get_last_error;
+use function libxml_use_internal_errors;
+use function str_starts_with;
 
 /**
  * XML Formatted DSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class XML
 {
     /**
      * Break a public or private key down into its constituent components
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @return array{y: BigInteger, p?: BigInteger, q?: BigInteger, g?: BigInteger}
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -49,7 +53,7 @@ abstract class XML
         $use_errors = libxml_use_internal_errors(true);
 
         $dom = new \DOMDocument();
-        if (substr($key, 0, 5) != '<?xml') {
+        if (!str_starts_with($key, '<?xml')) {
             $key = '<xml>' . $key . '</xml>';
         }
         if (!$dom->loadXML($key)) {
@@ -57,6 +61,11 @@ abstract class XML
             $message = 'Error loading XML - ' . $e->message;
             libxml_use_internal_errors($use_errors);
             throw new UnexpectedValueException($message, $e->code);
+        }
+        // entities declared in a DOCTYPE are expanded, without limit, when a node's text is read
+        if ($dom->doctype) {
+            libxml_use_internal_errors($use_errors);
+            throw new UnsupportedValueException('XML keys with a DOCTYPE are not supported');
         }
         $xpath = new \DOMXPath($dom);
         $keys = ['p', 'q', 'g', 'y', 'j', 'seed', 'pgencounter'];
@@ -102,14 +111,10 @@ abstract class XML
             throw new UnexpectedValueException('Key is missing y component');
         }
 
-        switch (true) {
-            case !isset($components['p']):
-            case !isset($components['q']):
-            case !isset($components['g']):
-                return ['y' => $components['y']];
-        }
-
-        return $components;
+        return match (true) {
+            !isset($components['p']), !isset($components['q']), !isset($components['g']) => ['y' => $components['y']],
+            default => $components,
+        };
     }
 
     /**
@@ -117,7 +122,7 @@ abstract class XML
      *
      * See https://www.w3.org/TR/xmldsig-core/#sec-DSAKeyValue
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(
         BigInteger $p,

@@ -3,6 +3,16 @@
 		"dummy": "<?php die('For security reasons, this file can only be accessed locally (without PHP).'.base64_decode('IgogICAgfQpdCg==')); ?>"
 	},
 	{
+		"version": "2.0.3.5",
+		"date": "2026-12-25 23:40:00 +0100",
+		"author": "Daniel Marschall (ViaThinkSoft)",
+		"changes": [
+			"Vendor update. Possible breaking change: Upgraded to Bootstrap 6",
+			"Replaced setting Invert-Color (Yes/No) with Color-Mode (Auto/Light/Dark). Toggling between Dark/Light does not change the hue like invert did. You might want to re-configure your colors!",
+			"Removed color setting in OOBE"
+		]
+	},
+	{
 		"version": "2.0.3.4",
 		"date": "2026-12-16 00:25:00 +0100",
 		"author": "Daniel Marschall (ViaThinkSoft)",

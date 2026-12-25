@@ -20,10 +20,20 @@ namespace phpseclib4\File;
 use phpseclib4\Common\Functions\Strings;
 use phpseclib4\Crypt\Common\{PrivateKey, PublicKey};
 use phpseclib4\Crypt\{PublicKeyLoader, RSA};
-use phpseclib4\Exception\{NoKeyLoadedException, UnexpectedValueException};
+use phpseclib4\Exception\{NoKeyLoadedException, UnexpectedValueException, UnsupportedAlgorithmException};
 use phpseclib4\File\ASN1\{Constructed, Element, Maps};
 use phpseclib4\File\ASN1\Types\BitString;
 use phpseclib4\File\Common\Signable;
+use phpseclib4\File\Common\Traits\ASN1Signature;
+
+use function array_keys;
+use function count;
+use function is_array;
+use function is_string;
+use function preg_match;
+use function preg_replace;
+use function str_repeat;
+use function strlen;
 
 /**
  * Pure-PHP SPKAC Parser
@@ -32,10 +42,13 @@ use phpseclib4\File\Common\Signable;
  * @implements \ArrayAccess<string, mixed>
  * @implements \Iterator<string, mixed>
  */
-class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
+class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable, \Stringable
 {
-    use \phpseclib4\File\Common\Traits\ASN1Signature;
+    use ASN1Signature;
 
+    /**
+     * @var Constructed|array<string, mixed>
+     */
     private Constructed|array $spkac = [
         'publicKeyAndChallenge' => [
             'spki' => [
@@ -71,8 +84,6 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
 
     /**
      * Enable binary output (DER)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function enableBinaryOutput(): void
     {
@@ -81,15 +92,12 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
 
     /**
      * Disable binary output (ie. enable PEM)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function disableBinaryOutput(): void
     {
         self::$binary = false;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function hasPublicKey(): bool
     {
         return $this->spkac['publicKeyAndChallenge']['spki'] instanceof PublicKey;
@@ -100,7 +108,6 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
         $this->spkac['publicKeyAndChallenge']['spki'] = $publicKey;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function removePublicKey(): void
     {
         $this->spkac['publicKeyAndChallenge']['spki'] = [
@@ -109,6 +116,9 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
         ];
     }
 
+    /**
+     * @param string|array<string, mixed>|Constructed $spkac
+     */
     public static function load(string|array|Constructed $spkac, int $mode = ASN1::FORMAT_AUTO_DETECT): SPKAC
     {
         $new = new self();
@@ -118,9 +128,9 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
 
     private static function loadString(string $spkac, int $mode): Constructed
     {
-        if ($mode != ASN1::FORMAT_DER) {
+        if ($mode !== ASN1::FORMAT_DER) {
             $newspkac = ASN1::extractBER($spkac);
-            if ($mode == ASN1::FORMAT_PEM && $spkac == $newspkac) {
+            if ($mode === ASN1::FORMAT_PEM && $spkac == $newspkac) {
                 throw new UnexpectedValueException('Unable to decode PEM');
             }
             $spkac = $newspkac;
@@ -138,31 +148,33 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
         $decoded = ASN1::decodeBER($spkac);
 
         $rules = [];
-        $rules['publicKeyAndChallenge']['spki'] = function (Constructed &$spkac) {
+        $rules['publicKeyAndChallenge']['spki'] = function (Constructed &$spkac): void {
             try {
                 $spkac = PublicKeyLoader::load($spkac->getEncoded());
-            } catch (NoKeyLoadedException $e) {
+                if ($spkac instanceof RSA && $spkac->getLoadedFormat() === 'PKCS8') {
+                    $spkac = $spkac->withPadding(RSA::SIGNATURE_PKCS1);
+                }
+            } catch (NoKeyLoadedException) {
             }
         };
 
-        return ASN1::map($decoded, Maps\SignedPublicKeyAndChallenge::MAP, $rules);
+        return ASN1::mapConstructed($decoded, Maps\SignedPublicKeyAndChallenge::MAP, $rules);
     }
 
-    /**
-     * Set challenge
-     */
     public function setChallenge(string $challenge): void
     {
         $this->spkac['publicKeyAndChallenge']['challenge'] = $challenge & str_repeat("\x7F", strlen($challenge));
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function getChallenge(): string
     {
         $this->compile();
         return $this->spkac['publicKeyAndChallenge']['challenge']->value;
     }
 
+    /**
+     * @param array{binary?: bool, ...} $options
+     */
     public function toString(array $options = []): string
     {
         $publicKey = $this->spkac['publicKeyAndChallenge']['spki'] ;
@@ -202,9 +214,9 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
     /**
      * Identify signature algorithm from private key
      *
-     * @throws \phpseclib4\Exception\UnsupportedAlgorithmException if the algorithm is unsupported
+     * @throws UnsupportedAlgorithmException if the algorithm is unsupported
      */
-    public function identifySignatureAlgorithm(PrivateKey $key): void
+    public function identifySignatureAlgorithm(#[\SensitiveParameter] PrivateKey $key): void
     {
         $algorithm = self::identifySignatureAlgorithmHelper($key);
         $this->spkac['publicKeyAndChallenge']['signature'] = $algorithm;
@@ -240,13 +252,12 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
             throw new UnexpectedValueException('Unable to decode spki');
         }
 
-        $publicKey = $this->spkac['publicKeyAndChallenge']['spki'];
-        if ($publicKey instanceof RSA && $publicKey->getLoadedFormat() == 'PKCS8') {
-            return $publicKey->withPadding(RSA::SIGNATURE_PKCS1);
-        }
-        return $publicKey;
+        return $this->spkac['publicKeyAndChallenge']['spki'];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(bool $convertPrimitives = false): array
     {
         $this->compile();
@@ -254,8 +265,6 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
     }
 
     /**
-     * Validate a signature
-     *
      * Returns true if the signature is verified, false if it is not correct or on error
      *
      * The behavior of this function is inspired by {@link http://php.net/openssl-verify openssl_verify}.
@@ -308,7 +317,6 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
     public function &offsetGet(mixed $offset): mixed
     {
         $this->compile();
-        /** @psalm-suppress NonVariableReferenceReturn */
         return $this->spkac[$offset];
     }
 
@@ -327,7 +335,9 @@ class SPKAC implements \ArrayAccess, \Countable, \Iterator, Signable
         unset($this->spkac[$offset]);
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function keys(): array
     {
         return $this->spkac instanceof Constructed ? $this->spkac->keys() : array_keys($this->spkac);

@@ -38,32 +38,42 @@ use phpseclib4\File\ASN1\Maps;
 use phpseclib4\Math\BigInteger;
 use phpseclib4\Math\Common\FiniteField\Integer;
 
+use function bin2hex;
+use function chr;
+use function str_contains;
+use function str_pad;
+use function strlen;
+use function strrev;
+use function substr;
+
 /**
  * PKCS#8 Formatted EC Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PKCS8 extends Progenitor
 {
     use Common;
 
     /**
-     * OID Name
-     *
-     * @var array
+     * @var list<string>
      */
     public const OID_NAME = ['id-ecPublicKey', 'id-Ed25519', 'id-Ed448', 'id-X25519', 'id-X448'];
 
     /**
-     * OID Value
-     *
-     * @var array
+     * @var list<string>
      */
     public const OID_VALUE = ['1.2.840.10045.2.1', '1.3.101.112', '1.3.101.113', '1.3.101.110', '1.3.101.111'];
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     curve: BaseCurve,
+     *     QA: list<Integer>,
+     *     dA?: BigInteger,
+     *     secret?: string,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -88,13 +98,13 @@ abstract class PKCS8 extends Progenitor
 
         if (isset($isPublic)) {
             switch (true) {
-                case !$isPublic && $type == 'publicKey':
+                case !$isPublic && $type === 'publicKey':
                     throw new UnexpectedValueException('Human readable string claims non-public key but DER encoded string claims public key');
-                case $isPublic && $type == 'privateKey':
+                case $isPublic && $type === 'privateKey':
                     throw new UnexpectedValueException('Human readable string claims public key but DER encoded string claims private key');
             }
         } else {
-            $isPublic = $type == 'publicKey';
+            $isPublic = $type === 'publicKey';
         }
 
         switch ($key[$type . 'Algorithm']['algorithm']) {
@@ -119,7 +129,7 @@ abstract class PKCS8 extends Progenitor
         }
 
         $decoded = ASN1::decodeBER((string) $key['privateKey']);
-        $key = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray();
+        $key = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray(); // @phpstan-ignore method.notFound
 
         if (isset($key['parameters']) && $params != $key['parameters']) {
             throw new UnexpectedValueException('The PKCS8 parameter field does not match the private key parameter field');
@@ -136,8 +146,22 @@ abstract class PKCS8 extends Progenitor
 
     /**
      * Break a public or private EdDSA key down into its constituent components
+     *
+     * @param array{
+     *     privateKeyAlgorithm?: array{algorithm: ASN1\Types\OID, ...},
+     *     privateKey?: ASN1\Types\OctetString,
+     *     publicKeyAlgorithm?: array{algorithm: ASN1\Types\OID, ...},
+     *     publicKey?: string,
+     *     ...
+     * } $key
+     * @return array{
+     *     curve: Ed25519|Ed448,
+     *     QA: list<Integer>,
+     *     dA?: BigInteger,
+     *     secret?: string,
+     * }
      */
-    private static function loadEdDSA(array $key): array
+    private static function loadEdDSA(#[\SensitiveParameter] array $key): array
     {
         $components = [];
 
@@ -158,9 +182,7 @@ abstract class PKCS8 extends Progenitor
         }
 
         if (isset($key['publicKey'])) {
-            if (!isset($components['curve'])) {
-                $components['curve'] = $key['publicKeyAlgorithm']['algorithm'] == 'id-Ed25519' ? new Ed25519() : new Ed448();
-            }
+            $components['curve'] ??= $key['publicKeyAlgorithm']['algorithm'] == 'id-Ed25519' ? new Ed25519() : new Ed448();
 
             $components['QA'] = self::extractPoint($key['publicKey'], $components['curve']);
         }
@@ -172,6 +194,20 @@ abstract class PKCS8 extends Progenitor
         return $components;
     }
 
+    /**
+     * @param array{
+     *     privateKeyAlgorithm?: array{algorithm: ASN1\Types\OID, ...},
+     *     privateKey?: ASN1\Types\OctetString,
+     *     publicKeyAlgorithm?: array{algorithm: ASN1\Types\OID, ...},
+     *     publicKey?: string,
+     *     ...
+     * } $key
+     * @return array{
+     *     curve: Curve25519|Curve448,
+     *     QA: array{Integer},
+     *     dA?: BigInteger,
+     * }
+     */
     private static function loadECDH(#[\SensitiveParameter] array $key): array
     {
         $components = [];
@@ -191,15 +227,12 @@ abstract class PKCS8 extends Progenitor
         }
 
         if (isset($key['publicKey'])) {
-            if (!isset($components['curve'])) {
-                $components['curve'] = $key['publicKeyAlgorithm']['algorithm'] == 'id-X25519' ? new Curve25519() : new Curve448();
-            }
+            $components['curve'] ??= $key['publicKeyAlgorithm']['algorithm'] == 'id-X25519' ? new Curve25519() : new Curve448();
 
             $components['QA'] = [$components['curve']->convertInteger(new BigInteger(strrev($key['publicKey']), 256))];
         }
 
         if (isset($key['privateKey']) && !isset($components['QA'])) {
-            /** @psalm-suppress InvalidArgument */
             $components['QA'] = self::deriveMontgomeryPublicKey($components);
         }
 
@@ -209,7 +242,8 @@ abstract class PKCS8 extends Progenitor
     /**
      * Convert an EC public key to the appropriate format
      *
-     * @param Integer[] $publicKey
+     * @param list<BigInteger|Integer> $publicKey
+     * @param array{binary?: bool, namedCurve?: bool, ...} $options
      */
     public static function savePublicKey(BaseCurve $curve, array $publicKey, array $options = []): string
     {
@@ -224,7 +258,7 @@ abstract class PKCS8 extends Progenitor
 
         if ($curve instanceof TwistedEdwardsCurve) {
             return self::wrapPublicKey(
-                key: $curve->encodePoint($publicKey),
+                key: $curve->encodePoint($publicKey), // @phpstan-ignore method.notFound (Built-in Ed25519 and Ed448 curves provide encodePoint().)
                 oid: $curve instanceof Ed25519 ? 'id-Ed25519' : 'id-Ed448',
                 options: $options
             );
@@ -246,6 +280,15 @@ abstract class PKCS8 extends Progenitor
      * Convert a private key to the appropriate format.
      *
      * @param Integer[] $publicKey
+     * @param array{
+     *     binary?: bool,
+     *     namedCurve?: bool,
+     *     encryptionAlgorithm?: string,
+     *     encryptionScheme?: string,
+     *     PRF?: string,
+     *     iterationCount?: int,
+     *     ...
+     * } $options
      */
     public static function savePrivateKey(
         #[\SensitiveParameter] BigInteger $privateKey,
@@ -281,7 +324,6 @@ abstract class PKCS8 extends Progenitor
         $key = [
             'version' => 'ecPrivkeyVer1',
             'privateKey' => $privateKey->toBytes(),
-            //'parameters' => $params,
             'publicKey' => "\0" . $publicKey,
         ];
 

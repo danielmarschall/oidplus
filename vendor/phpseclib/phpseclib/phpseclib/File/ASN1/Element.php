@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 namespace phpseclib4\File\ASN1;
 
+use function bin2hex;
+
 /**
  * ASN.1 Raw Element
  *
@@ -23,14 +25,20 @@ namespace phpseclib4\File\ASN1;
  *
  * @author  Jim Wigginton <terrafrost@php.net>
  */
-class Element
+class Element implements \Stringable
 {
-    /** @psalm-suppress PossiblyUnusedProperty */
+    /**
+     * @var array{}|array{
+     *     rawheader: string,
+     *     content: string,
+     *     start: int,
+     *     headerlength: int,
+     *     length: int,
+     *     type: int,
+     * }
+     */
     public array $metadata = [];
 
-    /**
-     * Constructor
-     */
     public function __construct(public string $value)
     {
     }
@@ -50,6 +58,16 @@ class Element
         return $this->value;
     }
 
+    /**
+     * @param array{
+     *     rawheader: string,
+     *     content: string,
+     *     start: int,
+     *     headerlength: int,
+     *     length: int,
+     *     type: int,
+     * } $metadata
+     */
     public function addMetadata(array $metadata): void
     {
         $this->metadata = $metadata;

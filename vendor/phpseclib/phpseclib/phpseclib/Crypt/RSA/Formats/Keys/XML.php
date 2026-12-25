@@ -23,21 +23,40 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\RSA\Formats\Keys;
 
 use phpseclib4\Common\Functions\Strings;
-use phpseclib4\Exception\{BadConfigurationException, InvalidArgumentException, UnexpectedValueException};
+use phpseclib4\Exception\{
+    BadConfigurationException,
+    InvalidArgumentException,
+    UnexpectedValueException,
+    UnsupportedValueException
+};
 use phpseclib4\Math\BigInteger;
+
+use function class_exists;
+use function count;
+use function is_array;
+use function libxml_get_last_error;
+use function libxml_use_internal_errors;
+use function str_starts_with;
 
 /**
  * XML Formatted RSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class XML
 {
     /**
      * Break a public or private key down into its constituent components
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @return array{
+     *     isPublicKey: bool,
+     *     modulus: BigInteger,
+     *     publicExponent: BigInteger,
+     *     privateExponent?: BigInteger,
+     *     primes?: array<int, BigInteger>,
+     *     exponents?: array<int, BigInteger>,
+     *     coefficients?: array<int, BigInteger>,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -57,7 +76,7 @@ abstract class XML
         $use_errors = libxml_use_internal_errors(true);
 
         $dom = new \DOMDocument();
-        if (substr($key, 0, 5) != '<?xml') {
+        if (!str_starts_with($key, '<?xml')) {
             $key = '<xml>' . $key . '</xml>';
         }
         if (!$dom->loadXML($key)) {
@@ -65,6 +84,11 @@ abstract class XML
             $message = 'Error loading XML - ' . $e->message;
             libxml_use_internal_errors($use_errors);
             throw new UnexpectedValueException($message, $e->code);
+        }
+        // entities declared in a DOCTYPE are expanded, without limit, when a node's text is read
+        if ($dom->doctype) {
+            libxml_use_internal_errors($use_errors);
+            throw new UnsupportedValueException('XML keys with a DOCTYPE are not supported');
         }
         $xpath = new \DOMXPath($dom);
         $keys = ['modulus', 'exponent', 'p', 'q', 'dp', 'dq', 'inverseq', 'd'];
@@ -111,7 +135,7 @@ abstract class XML
         }
 
         if (isset($components['modulus']) && isset($components['publicExponent'])) {
-            if (count($components) == 3) {
+            if (count($components) === 3) {
                 $components['isPublicKey'] = true;
             }
             return $components;
@@ -123,7 +147,10 @@ abstract class XML
     /**
      * Convert a private key to the appropriate format.
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<int, BigInteger> $primes
+     * @param array<int, BigInteger> $exponents
+     * @param array<int, BigInteger> $coefficients
+     * @param array<string, mixed> $options
      */
     public static function savePrivateKey(
         BigInteger $n,
@@ -135,7 +162,7 @@ abstract class XML
         #[\SensitiveParameter] ?string $password = null,
         array $options = []
     ): string {
-        if (count($primes) != 2) {
+        if (count($primes) !== 2) {
             throw new InvalidArgumentException('XML does not support multi-prime RSA keys');
         }
 
@@ -158,7 +185,7 @@ abstract class XML
     /**
      * Convert a public key to the appropriate format
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(BigInteger $n, BigInteger $e, array $options = []): string
     {

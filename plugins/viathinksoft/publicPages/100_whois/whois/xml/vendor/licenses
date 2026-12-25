@@ -3,5 +3,8 @@ Version: 1.0.0+no-version-set
 Licenses: none
 Dependencies:
 
-Name                   Version Licenses     
-robrichards/xmlseclibs 3.1.5   BSD-3-Clause 
+Name                             Version   Licenses     
+paragonie/constant_time_encoding v3.1.5    MIT          
+paragonie/random_compat          v9.99.100 MIT          
+phpseclib/phpseclib              3.0.60    MIT          
+robrichards/xmlseclibs           4.0.2     BSD-3-Clause 

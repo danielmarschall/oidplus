@@ -19,8 +19,6 @@
 
 // $('#html').jstree();
 
-var bs5Utils = undefined;
-
 var current_node = "";
 var popstate_running = false;
 // DEFAULT_LANGUAGE will be set by oidplus.min.js.php
@@ -436,12 +434,6 @@ $(document).ready(function () {
 		}
 	});
 
-	if (typeof Bs5Utils !== "undefined") {
-		Bs5Utils.defaults.toasts.position = 'top-center';
-		Bs5Utils.defaults.toasts.stacking = true;
-		bs5Utils = new Bs5Utils();
-	}
-
 	executeAllCallbacks(pageLoadedCallbacks.anyPageLoad);
 	executeAllCallbacks(pageLoadedCallbacks.documentReadyAfter);
 });
@@ -558,12 +550,68 @@ $.xhrPool.abortAll = function() {
 /* Individual alert types */
 /* TODO: alert() blocks program flow, but alertSuccess() not! Will the mass change have negative effects (e.g. a redirect without the user seeing the toast)? */
 
-function alertSuccess(txt) {
-	if (typeof bs5Utils !== "undefined") {
-		bs5Utils.Snack.show('success', _L(txt), delay = 5000, dismissible = true);
-	} else {
-		alert(txt);
+function showSuccessToast(message) {
+
+	var Toast = window.OIDplusToast;
+	var container = document.getElementById("oidplus-toast-container");
+
+	// Fallback if Bootstrap has not initialized.
+	if (typeof Toast !== "function" || !container) {
+		alert(message);
+		return;
 	}
+
+	// Create toast.
+	var toastElement = document.createElement("div");
+	toastElement.className = "toast";
+
+	toastElement.setAttribute("role", "status");
+	toastElement.setAttribute("aria-live", "polite");
+	toastElement.setAttribute("aria-atomic", "true");
+
+	// Toast body.
+	var body = document.createElement("div");
+	body.className = "toast-body d-flex align-items-center gap-2";
+
+	// Message.
+	var text = document.createElement("span");
+	text.className = "flex-grow-1";
+	text.textContent = message;
+
+	// Close button.
+	var closeButton = document.createElement("button");
+	closeButton.type = "button";
+	closeButton.className = "btn-close";
+	closeButton.setAttribute("data-bs-dismiss", "toast");
+	closeButton.setAttribute("aria-label", "Close");
+
+	body.appendChild(text);
+	body.appendChild(closeButton);
+	toastElement.appendChild(body);
+
+	container.appendChild(toastElement);
+
+	// Initialize Bootstrap 6 Toast.
+	var toast = new Toast(toastElement, {
+		autohide: true,
+		delay: 5000
+	});
+
+	// Clean up after the toast disappears.
+	toastElement.addEventListener("hidden.bs.toast", function() {
+		toast.dispose();
+		toastElement.remove();
+	}, { once: true });
+
+	toast.show();
+}
+
+function alertSuccess(txt) {
+	document.dispatchEvent(new CustomEvent("oidplus:success-toast", {
+		detail: {
+			message: _L(txt)
+		}
+	}));
 }
 
 function alertWarning(txt) {

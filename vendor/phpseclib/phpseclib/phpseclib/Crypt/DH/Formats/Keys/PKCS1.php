@@ -28,16 +28,24 @@ use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\Maps;
 use phpseclib4\Math\BigInteger;
 
+use function base64_encode;
+use function chunk_split;
+
 /**
  * "PKCS1" Formatted DH Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PKCS1 extends Progenitor
 {
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     prime?: BigInteger|ASN1\MalformedData,
+     *     base?: BigInteger|ASN1\MalformedData,
+     *     privateValueLength?: BigInteger|ASN1\MalformedData,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -47,7 +55,7 @@ abstract class PKCS1 extends Progenitor
 
         $decoded = ASN1::decodeBER($key);
 
-        return ASN1::map($decoded, Maps\DHParameter::MAP)->toArray();
+        return ASN1::map($decoded, Maps\DHParameter::MAP)->toArray(); // @phpstan-ignore method.notFound
     }
 
     /**

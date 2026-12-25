@@ -28,11 +28,14 @@ use phpseclib4\Exception\{InvalidArgumentException, UnexpectedValueException};
 use phpseclib4\Math\BigInteger;
 use phpseclib4\Math\Common\FiniteField\Integer;
 
+use function str_pad;
+use function strlen;
+use function strrev;
+
 /**
  * Montgomery Curve Private Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class MontgomeryPrivate
 {
@@ -46,7 +49,11 @@ abstract class MontgomeryPrivate
     /**
      * Break a public or private key down into its constituent components
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @return array{
+     *     curve: Curve25519|Curve448,
+     *     dA: BigInteger,
+     *     QA: array{Integer},
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -71,7 +78,7 @@ abstract class MontgomeryPrivate
      * Convert an EC public key to the appropriate format
      *
      * @param Integer[] $publicKey
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(MontgomeryCurve $curve, array $publicKey, array $options = []): string
     {
@@ -82,7 +89,7 @@ abstract class MontgomeryPrivate
      * Convert a private key to the appropriate format.
      *
      * @param Integer[] $publicKey
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePrivateKey(
         #[\SensitiveParameter] BigInteger $privateKey,
@@ -96,6 +103,6 @@ abstract class MontgomeryPrivate
             throw new InvalidArgumentException('MontgomeryPrivate private keys do not support encryption');
         }
 
-        return str_pad($privateKey->toBytes(), $curve::SIZE, "\0", STR_PAD_RIGHT);
+        return str_pad($privateKey->toBytes(), $curve::SIZE, "\0", STR_PAD_LEFT);
     }
 }

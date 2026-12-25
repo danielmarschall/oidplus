@@ -28,6 +28,7 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\Common\Formats\Keys;
 
 use phpseclib4\Common\Functions\Strings;
+use phpseclib4\Crypt\Common\Traits\ASN1AlgorithmIdentifier;
 use phpseclib4\Exception\{
     PasswordNeededException,
     UnexpectedValueException,
@@ -37,6 +38,15 @@ use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\{Element, Maps};
 use phpseclib4\File\ASN1\Types\{BaseType, ExplicitNull};
 
+use function array_combine;
+use function bin2hex;
+use function chunk_split;
+use function in_array;
+use function is_array;
+use function is_string;
+use function str_contains;
+use function substr;
+
 /**
  * PKCS#8 Formatted Key Handler
  *
@@ -44,25 +54,18 @@ use phpseclib4\File\ASN1\Types\{BaseType, ExplicitNull};
  */
 abstract class PKCS8 extends PKCS
 {
-    use \phpseclib4\Crypt\Common\Traits\ASN1AlgorithmIdentifier;
+    use ASN1AlgorithmIdentifier;
 
     /**
-     * OID Name
-     *
      * @var string|list<string>
      */
     public const OID_NAME = '';
 
     /**
-     * OID Value
-     *
      * @var string|list<string>
      */
     public const OID_VALUE = '';
 
-    /**
-     * OIDs loaded
-     */
     private static bool $oidsLoaded = false;
 
     /**
@@ -73,9 +76,6 @@ abstract class PKCS8 extends PKCS
     /** @var array<class-string, true> */
     private static array $childOIDsLoaded = [];
 
-    /**
-     * Initialize static variables
-     */
     private static function initialize_static_variables(): void
     {
         if (!isset(self::$childOIDsLoaded[static::class])) {
@@ -96,6 +96,23 @@ abstract class PKCS8 extends PKCS
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     version: ASN1\Types\Integer,
+     *     privateKeyAlgorithm: array{algorithm: ASN1\Types\OID, parameters?: Element},
+     *     privateKey: ASN1\Types\OctetString,
+     *     attributes?: list<array{type: ASN1\Types\OID, value: list<Element|BaseType>}>,
+     *     publicKey?: string,
+     *     meta?: array{
+     *         algorithm: string,
+     *         cipher?: ASN1\Types\OID,
+     *         keyDerivationFunc?: ASN1\Types\OID,
+     *         prf?: ASN1\Types\OID|string,
+     *     },
+     * }|array{
+     *     publicKeyAlgorithm: array{algorithm: ASN1\Types\OID, parameters?: Element},
+     *     publicKey: string,
+     * }
      */
     protected static function load(
         #[\SensitiveParameter] string $key,
@@ -109,8 +126,8 @@ abstract class PKCS8 extends PKCS
         $meta = [];
 
         try {
-            $decrypted = ASN1::map($decoded, Maps\EncryptedPrivateKeyInfo::MAP)->toArray();
-        } catch (\Exception $e) {
+            $decrypted = ASN1::map($decoded, Maps\EncryptedPrivateKeyInfo::MAP)->toArray(); // @phpstan-ignore method.notFound
+        } catch (\Exception) {
             $decrypted = false;
         }
 
@@ -125,8 +142,8 @@ abstract class PKCS8 extends PKCS
         }
 
         try {
-            $private = ASN1::map($decoded, Maps\OneAsymmetricKey::MAP)->toArray();
-        } catch (\Exception $e) {
+            $private = ASN1::map($decoded, Maps\OneAsymmetricKey::MAP)->toArray(); // @phpstan-ignore method.notFound
+        } catch (\Exception) {
             $private = false;
         }
         if (is_array($private)) {
@@ -148,7 +165,7 @@ abstract class PKCS8 extends PKCS
             }
             if (isset($private['publicKey'])) {
                 $private['publicKey'] = (string) $private['publicKey'];
-                if ($private['publicKey'][0] != "\0") {
+                if ($private['publicKey'][0] !== "\0") {
                     throw new UnexpectedValueException('The first byte of the public key should be null - not ' . bin2hex($private['publicKey'][0]));
                 }
                 $private['publicKey'] = substr($private['publicKey'], 1);
@@ -161,8 +178,8 @@ abstract class PKCS8 extends PKCS
         // string represents the number of bits in the last byte that are to be ignored but, currently,
         // bit strings wanting a non-zero amount of bits trimmed are not supported
         try {
-            $public = ASN1::map($decoded, Maps\PublicKeyInfo::MAP)->toArray();
-        } catch (\Exception $e) {
+            $public = ASN1::map($decoded, Maps\PublicKeyInfo::MAP)->toArray(); // @phpstan-ignore method.notFound
+        } catch (\Exception) {
             $public = false;
         }
 
@@ -171,7 +188,7 @@ abstract class PKCS8 extends PKCS
                 throw new UnexpectedValueException('Human readable string claims private key but DER encoded string claims public key');
             }
 
-            if ("$public[publicKey]"[0] != "\0") {
+            if (((string) $public['publicKey'])[0] !== "\0") {
                 throw new UnexpectedValueException('The first byte of the public key should be null - not ' . bin2hex($public['publicKey'][0]));
             }
             if (is_array(static::OID_NAME)) {
@@ -211,6 +228,15 @@ abstract class PKCS8 extends PKCS
 
     /**
      * Wrap a private key appropriately
+     *
+     * @param array{
+     *     binary?: bool,
+     *     encryptionAlgorithm?: string,
+     *     encryptionScheme?: string,
+     *     PRF?: string,
+     *     iterationCount?: int,
+     *     ...
+     * } $options
      */
     protected static function wrapPrivateKey(
         #[\SensitiveParameter] string $key,
@@ -228,9 +254,11 @@ abstract class PKCS8 extends PKCS
              ],
             'privateKey' => $key,
         ];
-        if ($oid != 'id-Ed25519' && $oid != 'id-Ed448' && $oid != 'id-X25519' && $oid != 'id-X448') {
+        if (!in_array($oid, ['id-Ed25519', 'id-Ed448', 'id-X25519', 'id-X448'], true)) {
             $key['privateKeyAlgorithm']['parameters'] = $params;
         }
+        // TODO: support these. $attr and $publicKey would need to be passed in and $publicKey, being a
+        // BIT STRING, would need to start with a null byte:
         //if (!empty($attr)) {
         //    $key['attributes'] = $attr;
         //}
@@ -270,6 +298,8 @@ abstract class PKCS8 extends PKCS
 
     /**
      * Wrap a public key appropriately
+     *
+     * @param array{binary?: bool, ...} $options
      */
     protected static function wrapPublicKey(
         string $key,
@@ -286,7 +316,7 @@ abstract class PKCS8 extends PKCS
             'publicKey' => "\0" . $key,
         ];
 
-        if ($oid != 'id-Ed25519' && $oid != 'id-Ed448' && $oid != 'id-X25519' && $oid != 'id-X448') {
+        if (!in_array($oid, ['id-Ed25519', 'id-Ed448', 'id-X25519', 'id-X448'], true)) {
             $key['publicKeyAlgorithm']['parameters'] = $params;
         }
 
@@ -303,45 +333,68 @@ abstract class PKCS8 extends PKCS
 
     /**
      * Perform some preliminary parsing of the key
+     *
+     * @return array{
+     *     start: int,
+     *     headerlength: int,
+     *     length?: ?int,
+     *     type: int,
+     *     constant?: int,
+     *     content: Element|BaseType|string,
+     * }
      */
     private static function preParse(#[\SensitiveParameter] string $key): array
     {
         self::initialize_static_variables();
 
-        if (self::$format != self::MODE_DER) {
+        if (self::$format !== self::MODE_DER) {
             try {
                 $decoded = ASN1::extractBER($key);
                 $key = $decoded;
             } catch (\Exception $e) {
-                if (self::$format == self::MODE_PEM) {
+                if (self::$format === self::MODE_PEM) {
                     throw $e;
                 }
             }
         }
 
-        $decoded = ASN1::decodeBER($key);
-
-        return $decoded;
+        return ASN1::decodeBER($key);
     }
 
     /**
      * Returns the encryption parameters used by the key
+     *
+     * @return array{
+     *     algorithm: ASN1\Types\OID,
+     *     parameters?: Element|array{
+     *         keyDerivationFunc: array{
+     *             algorithm: ASN1\Types\OID,
+     *             parameters?: Element|array{
+     *                 salt: ASN1\Types\OctetString,
+     *                 iterationCount: ASN1\Types\Integer,
+     *                 keyLength?: ASN1\Types\Integer,
+     *                 prf?: array{algorithm: ASN1\Types\OID, parameters?: Element|BaseType},
+     *             },
+     *         },
+     *         encryptionScheme: array{algorithm: ASN1\Types\OID, parameters?: Element|BaseType},
+     *     },
+     * }
      */
     public static function extractEncryptionAlgorithm(#[\SensitiveParameter] string $key): array
     {
         $decoded = self::preParse($key);
 
-        $r = ASN1::map($decoded, Maps\EncryptedPrivateKeyInfo::MAP)->toArray();
+        $r = ASN1::map($decoded, Maps\EncryptedPrivateKeyInfo::MAP)->toArray(); // @phpstan-ignore method.notFound
 
         if ($r['encryptionAlgorithm']['algorithm'] == 'id-PBES2') {
             $decoded = ASN1::decodeBER((string) $r['encryptionAlgorithm']['parameters']);
-            $r['encryptionAlgorithm']['parameters'] = ASN1::map($decoded, Maps\PBES2params::MAP)->toArray();
+            $r['encryptionAlgorithm']['parameters'] = ASN1::map($decoded, Maps\PBES2params::MAP)->toArray(); // @phpstan-ignore method.notFound
 
             $kdf = &$r['encryptionAlgorithm']['parameters']['keyDerivationFunc'];
             switch ($kdf['algorithm']) {
                 case 'id-PBKDF2':
                     $decoded = ASN1::decodeBER((string) $kdf['parameters']);
-                    $kdf['parameters'] = ASN1::map($decoded, Maps\PBKDF2params::MAP)->toArray();
+                    $kdf['parameters'] = ASN1::map($decoded, Maps\PBKDF2params::MAP)->toArray(); // @phpstan-ignore method.notFound
             }
         }
 

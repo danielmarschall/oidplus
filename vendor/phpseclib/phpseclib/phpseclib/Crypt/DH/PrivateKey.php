@@ -25,9 +25,6 @@ final class PrivateKey extends DH
 {
     use Common\Traits\PasswordProtected;
 
-    /**
-     * Private Key
-     */
     protected BigInteger $privateKey;
 
     /**
@@ -41,7 +38,9 @@ final class PrivateKey extends DH
 
         $key = $type::savePublicKey($this->prime, $this->base, $this->publicKey);
 
-        return DH::loadFormat('PKCS8', $key);
+        $key = DH::loadFormat('PKCS8', $key);
+        $key->format = $this->format;
+        return $key; // @phpstan-ignore return.type (This fixed PKCS8 public-key encoding reloads as DH\PublicKey.)
     }
 
     /**

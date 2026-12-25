@@ -20,30 +20,48 @@ namespace phpseclib4\File\CMS\EnvelopedData;
 use phpseclib4\File\ASN1\Constructed;
 use phpseclib4\File\ASN1\Types\Choice;
 use phpseclib4\File\CMS\EncryptedData;
+use phpseclib4\File\Common\Traits\KeyDerivation;
+
+use function array_keys;
+use function count;
+use function is_array;
+use function is_string;
 
 /**
  * @author  Jim Wigginton <terrafrost@php.net>
  * @implements \ArrayAccess<string, mixed>
  * @implements \Iterator<string, mixed>
+ * @phpstan-consistent-constructor
  */
-abstract class Recipient implements \ArrayAccess, \Countable, \Iterator
+abstract class Recipient implements \ArrayAccess, \Countable, \Iterator, \Stringable
 {
-    use \phpseclib4\File\Common\Traits\KeyDerivation;
+    use KeyDerivation;
 
+    /**
+     * @var Constructed|array<string, mixed>|null
+     */
     public Constructed|array|null $recipient;
     public ?EncryptedData $cms = null;
-    /** @psalm-suppress PossiblyUnusedProperty */
-    public ?Choice $parent;
-    /** @psalm-suppress PossiblyUnusedProperty */
+    public ?Choice $parent = null;
     public int $depth = 0;
-    /** @psalm-suppress PossiblyUnusedProperty */
     public int|string $key;
 
+    /**
+     * @param Constructed|array<string, mixed>|null $recipient
+     */
     public function __construct(Constructed|array|null $recipient = null)
     {
         $this->recipient = $recipient;
     }
 
+    /**
+     * Decodes a recipient of this type
+     */
+    abstract protected static function loadString(string $encoded): Constructed;
+
+    /**
+     * @param string|array<string, mixed>|Constructed $encoded
+     */
     public static function load(string|array|Constructed $encoded): static
     {
         $recipient = new static();
@@ -76,7 +94,6 @@ abstract class Recipient implements \ArrayAccess, \Countable, \Iterator
     public function &offsetGet(mixed $offset): mixed
     {
         $this->compile();
-        /** @psalm-suppress NonVariableReferenceReturn */
         return $this->recipient[$offset];
     }
 
@@ -130,7 +147,9 @@ abstract class Recipient implements \ArrayAccess, \Countable, \Iterator
         return $this->recipient->valid();
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function keys(): array
     {
         return $this->recipient instanceof Constructed ? $this->recipient->keys() : array_keys($this->recipient);
@@ -138,6 +157,7 @@ abstract class Recipient implements \ArrayAccess, \Countable, \Iterator
 
     public function __toString(): string
     {
+        // @phpstan-ignore method.notFound (BI-032: all internal concrete Recipient subclasses implement toString())
         return $this->toString();
     }
 
@@ -147,6 +167,9 @@ abstract class Recipient implements \ArrayAccess, \Countable, \Iterator
         return $this->recipient->__debugInfo();
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(bool $convertPrimitives = false): array
     {
         $this->compile();

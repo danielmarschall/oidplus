@@ -19,6 +19,11 @@ namespace phpseclib4\File;
 
 use phpseclib4\Exception\{UnexpectedValueException, UnsupportedValueException};
 use phpseclib4\File\ASN1\Constructed;
+use phpseclib4\File\ASN1\Types\{BaseType, Choice, Integer};
+use phpseclib4\File\CMS\{CompressedData, DigestedData, EncryptedData, SignedData};
+
+use function count;
+use function substr;
 
 /**
  * Pure-PHP CMS Parser
@@ -31,13 +36,13 @@ abstract class CMS
     public const KEY_ID = 2;
     public static bool $binary = false;
 
-    public static function load(string $cms, int $mode = ASN1::FORMAT_AUTO_DETECT): CMS\SignedData|CMS\CompressedData|CMS\EncryptedData|CMS\DigestedData
+    public static function load(string $cms, int $mode = ASN1::FORMAT_AUTO_DETECT): SignedData|CompressedData|EncryptedData|DigestedData
     {
         ASN1::loadOIDs('CMS');
 
-        if ($mode != ASN1::FORMAT_DER) {
+        if ($mode !== ASN1::FORMAT_DER) {
             $newcms = ASN1::extractBER($cms);
-            if ($mode == ASN1::FORMAT_PEM && $cms == $newcms) {
+            if ($mode === ASN1::FORMAT_PEM && $cms == $newcms) {
                 throw new UnexpectedValueException('Unable to decode PEM');
             }
             $cms = $newcms;
@@ -64,19 +69,26 @@ abstract class CMS
         $contentType = (string) ASN1::decodeOID($oid);
         switch ($contentType) {
             case 'id-signedData':
-                return CMS\SignedData::load($cms);
+                return SignedData::load($cms);
             case 'id-ct-compressedData':
-                return CMS\CompressedData::load($cms);
+                return CompressedData::load($cms);
             case 'id-envelopedData':
             case 'id-encryptedData':
-                return CMS\EncryptedData::load($cms);
+                return EncryptedData::load($cms);
             case 'id-digestedData':
                 ASN1::loadOIDs('Hashes');
-                return CMS\DigestedData::load($cms);
+                return DigestedData::load($cms);
         }
         throw new UnsupportedValueException("$contentType is not a supported OID");
     }
 
+    /**
+     * @return array{
+     *     issuerAndSerialNumber: array{issuer: Choice, serialNumber: Integer},
+     * }|array{
+     *     subjectKeyIdentifier: BaseType|ASN1\Element,
+     * }
+     */
     public static function createSIDRID(X509 $x509, int $type): array
     {
         switch ($type) {
@@ -99,36 +111,38 @@ abstract class CMS
     }
 
     // this NEEDS to be public so that Constructed.php can call it
-    /** @psalm-suppress PossiblyUnusedMethod */
     public static function mapInCerts(Constructed $certs): void
     {
         ASN1::disableCacheInvalidation();
-        for ($i = 0; $i < count($certs); $i++) {
-            if ($certs[$i]->index != 'certificate') {
-                continue;
+        try {
+            for ($i = 0; $i < count($certs); $i++) {
+                if ($certs[$i]->index != 'certificate') {
+                    continue;
+                }
+                $certs[$i]['certificate'] = X509::load((string) $certs[$i]->getEncoded(), ASN1::FORMAT_DER);
             }
-            $certs[$i]['certificate'] = X509::load((string) $certs[$i]->getEncoded());
+        } finally {
+            ASN1::enableCacheInvalidation();
         }
-        ASN1::enableCacheInvalidation();
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public static function mapInCRLs(Constructed $crls): void
     {
         ASN1::disableCacheInvalidation();
-        for ($i = 0; $i < count($crls); $i++) {
-            if (!isset($crls[$i]['crl'])) {
-                continue;
+        try {
+            for ($i = 0; $i < count($crls); $i++) {
+                if (!isset($crls[$i]['crl'])) {
+                    continue;
+                }
+                $crls[$i] = CRL::load((string) $crls[$i]->getEncoded(), ASN1::FORMAT_DER);
             }
-            $crls[$i] = CRL::load((string) $crls[$i]->getEncoded());
+        } finally {
+            ASN1::enableCacheInvalidation();
         }
-        ASN1::enableCacheInvalidation();
     }
 
     /**
      * Enable binary output (DER)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function enableBinaryOutput(): void
     {
@@ -137,8 +151,6 @@ abstract class CMS
 
     /**
      * Disable binary output (ie. enable PEM)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function disableBinaryOutput(): void
     {

@@ -29,6 +29,10 @@ use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\Maps;
 use phpseclib4\Math\BigInteger;
 
+use function count;
+use function is_array;
+use function str_contains;
+
 /**
  * PKCS#1 Formatted RSA Key Handler
  *
@@ -38,6 +42,17 @@ abstract class PKCS1 extends Progenitor
 {
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     isPublicKey: bool,
+     *     isPrivateKey?: false,
+     *     modulus: BigInteger|ASN1\MalformedData,
+     *     publicExponent: BigInteger|ASN1\MalformedData,
+     *     privateExponent?: BigInteger|ASN1\MalformedData,
+     *     primes?: array<int, BigInteger|ASN1\MalformedData>,
+     *     exponents?: array<int, BigInteger|ASN1\MalformedData>,
+     *     coefficients?: array<int, BigInteger|ASN1\MalformedData>,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -54,7 +69,7 @@ abstract class PKCS1 extends Progenitor
         $decoded = ASN1::decodeBER($key);
 
         try {
-            $key = ASN1::map($decoded, Maps\RSAPrivateKey::MAP)->toArray();
+            $key = ASN1::map($decoded, Maps\RSAPrivateKey::MAP)->toArray(); // @phpstan-ignore method.notFound
         } catch (\Exception) {
             $key = null;
         }
@@ -74,19 +89,15 @@ abstract class PKCS1 extends Progenitor
                     $components['coefficients'][] = $primeInfo['coefficient'];
                 }
             }
-            if (!isset($components['isPublicKey'])) {
-                $components['isPublicKey'] = false;
-            }
+            $components['isPublicKey'] ??= false;
             return $components;
         }
 
-        $key = ASN1::map($decoded, Maps\RSAPublicKey::MAP)->toArray();
+        $key = ASN1::map($decoded, Maps\RSAPublicKey::MAP)->toArray(); // @phpstan-ignore method.notFound
 
-        if (!isset($components['isPublicKey'])) {
-            $components['isPublicKey'] = true;
-        }
+        $components['isPublicKey'] ??= true;
 
-        $components = $components + $key;
+        $components += $key;
         foreach ($components as &$val) {
             if ($val instanceof BigInteger) {
                 $val = self::makePositive($val);
@@ -105,6 +116,11 @@ abstract class PKCS1 extends Progenitor
 
     /**
      * Convert a private key to the appropriate format.
+     *
+     * @param array<int, BigInteger> $primes
+     * @param array<int, BigInteger> $exponents
+     * @param array<int, BigInteger> $coefficients
+     * @param array{encryptionAlgorithm?: string, ...} $options
      */
     public static function savePrivateKey(
         BigInteger $n,
@@ -118,7 +134,7 @@ abstract class PKCS1 extends Progenitor
     ): string {
         $num_primes = count($primes);
         $key = [
-            'version' => $num_primes == 2 ? 'two-prime' : 'multi',
+            'version' => $num_primes === 2 ? 'two-prime' : 'multi',
             'modulus' => $n,
             'publicExponent' => $e,
             'privateExponent' => $d,
@@ -144,7 +160,7 @@ abstract class PKCS1 extends Progenitor
     /**
      * Convert a public key to the appropriate format
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(BigInteger $n, BigInteger $e, array $options = []): string
     {

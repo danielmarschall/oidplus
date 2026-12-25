@@ -94,17 +94,16 @@ foreach ($files as $file) {
 	$out .= process_file($file);
 }
 
-$inv = $_GET['invert'] ?? 0;
-if ($inv != 0) {
-	$out = invertColorsOfCSS($out);
-}
-
 $hs = $_GET['h_shift'] ?? 0;
 $ss = $_GET['s_shift'] ?? 0;
 $vs = $_GET['v_shift'] ?? 0;
 if (($hs != 0) ||($ss != 0) || ($vs != 0)) {
 	$out = changeHueOfCSS($out, $hs, $ss, $vs);
 }
+
+$cm = $_GET['color_mode'] ?? 'auto';
+if ($cm == 'light') $out .= "\n:root {color-scheme: light !important}";
+if ($cm == 'dark')  $out .= "\n:root {color-scheme: dark !important}";
 
 # ---
 

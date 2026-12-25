@@ -22,31 +22,47 @@ namespace phpseclib4\Crypt\DSA\Formats\Keys;
 
 use phpseclib4\Common\Functions\Strings;
 use phpseclib4\Crypt\Common\Formats\Keys\PuTTY as Progenitor;
-use phpseclib4\Exception\{LengthException, UnexpectedValueException};
+use phpseclib4\Exception\LengthException;
 use phpseclib4\Math\BigInteger;
 
 /**
  * PuTTY Formatted DSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PuTTY extends Progenitor
 {
     /**
-     * Public Handler
-     *
      * @var string
      */
     public const PUBLIC_HANDLER = OpenSSH::class;
 
     /**
      * Algorithm Identifier
+     *
+     * @var list<string>
      */
     protected static array $types = ['ssh-dss'];
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     p: BigInteger,
+     *     q: BigInteger,
+     *     g: BigInteger,
+     *     y: BigInteger,
+     *     x: BigInteger,
+     *     comment: string,
+     *     ...<array-key, string>
+     * }|array{
+     *     p: BigInteger,
+     *     q: BigInteger,
+     *     g: BigInteger,
+     *     y: BigInteger,
+     *     comment: ?string,
+     *     ...<array-key, string>
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -57,7 +73,6 @@ abstract class PuTTY extends Progenitor
             return $components;
         }
         [
-            //'type' => $type,
             'comment' => $comment,
             'public' => $public,
             'private' => $private
@@ -67,11 +82,13 @@ abstract class PuTTY extends Progenitor
         [$p, $q, $g, $y] = Strings::unpackSSH2('iiii', $public);
         [$x] = Strings::unpackSSH2('i', $private);
 
-        return compact('p', 'q', 'g', 'y', 'x', 'comment');
+        return ['p' => $p, 'q' => $q, 'g' => $g, 'y' => $y, 'x' => $x, 'comment' => $comment];
     }
 
     /**
      * Convert a private key to the appropriate format.
+     *
+     * @param array{comment?: string, version?: int, ...} $options
      */
     public static function savePrivateKey(
         BigInteger $p,
@@ -82,7 +99,7 @@ abstract class PuTTY extends Progenitor
         #[\SensitiveParameter] ?string $password = null,
         array $options = []
     ): string {
-        if ($q->getLength() != 160) {
+        if ($q->getLength() !== 160) {
             throw new LengthException('SSH only supports keys with an N (length of Group Order q) of 160');
         }
 
@@ -101,7 +118,7 @@ abstract class PuTTY extends Progenitor
         BigInteger $g,
         BigInteger $y
     ): string {
-        if ($q->getLength() != 160) {
+        if ($q->getLength() !== 160) {
             throw new LengthException('SSH only supports keys with an N (length of Group Order q) of 160');
         }
 

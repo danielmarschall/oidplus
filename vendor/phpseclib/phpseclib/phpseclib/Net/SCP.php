@@ -36,10 +36,32 @@ use phpseclib4\Exception\{
     FileSystemException,
     InvalidArgumentException,
     InvalidStateException,
+    SSHChannelExitSignalException,
     TimeoutException,
     UnexpectedSSHMessageException,
     UnexpectedValueException
 };
+
+use function basename;
+use function chr;
+use function escapeshellarg;
+use function fclose;
+use function fopen;
+use function fputs;
+use function fread;
+use function fstat;
+use function in_array;
+use function is_bool;
+use function is_file;
+use function is_null;
+use function is_resource;
+use function preg_match;
+use function rewind;
+use function rtrim;
+use function stream_copy_to_stream;
+use function stream_get_meta_data;
+use function strlen;
+use function substr;
 
 /**
  * Pure-PHP implementations of SCP.
@@ -51,13 +73,13 @@ class SCP extends SSH2
     /**
      * Reads data from a local file.
      *
-     * @see \phpseclib4\Net\SCP::put()
+     * @see self::put()
      */
     public const SOURCE_LOCAL_FILE = 1;
     /**
      * Reads data from a string.
      *
-     * @see \phpseclib4\Net\SCP::put()
+     * @see self::put()
      */
     // this value isn't really used anymore but i'm keeping it reserved for historical reasons
     public const SOURCE_STRING = 2;
@@ -69,8 +91,8 @@ class SCP extends SSH2
     /**
      * Uploads a file to the SCP server.
      *
-     * By default, \phpseclib\Net\SCP::put() does not read from the local filesystem.  $data is dumped directly into $remote_file.
-     * So, for example, if you set $data to 'filename.ext' and then do \phpseclib\Net\SCP::get(), you will get a file, twelve bytes
+     * By default, SCP::put() does not read from the local filesystem.  $data is dumped directly into $remote_file.
+     * So, for example, if you set $data to 'filename.ext' and then do SCP::get(), you will get a file, twelve bytes
      * long, containing 'filename.ext' as its contents.
      *
      * Setting $mode to self::SOURCE_LOCAL_FILE will change the above behavior.  With self::SOURCE_LOCAL_FILE, $remote_file will
@@ -81,7 +103,6 @@ class SCP extends SSH2
      * care of that, yourself.
      *
      * @param string|resource $data
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function put(
         string $remote_file,
@@ -106,9 +127,10 @@ class SCP extends SSH2
 
         switch (true) {
             case is_resource($data):
-                $mode = $mode & ~self::SOURCE_LOCAL_FILE;
+                $mode &= ~self::SOURCE_LOCAL_FILE;
                 $info = stream_get_meta_data($data);
-                if (isset($info['wrapper_type']) && $info['wrapper_type'] == 'PHP' && $info['stream_type'] == 'Input') {
+                // @phpstan-ignore isset.offset (Valid socket stream metadata may omit wrapper_type; preserve safe handling of resource sources.)
+                if (isset($info['wrapper_type']) && $info['wrapper_type'] === 'PHP' && $info['stream_type'] === 'Input') {
                     $fp = fopen('php://memory', 'w+');
                     stream_copy_to_stream($data, $fp);
                     rewind($fp);
@@ -123,7 +145,7 @@ class SCP extends SSH2
                 try {
                     $fp = Files::open($data, 'rb');
                 } catch (FileSystemException $e) {
-                    $this->close_channel(self::CHANNEL_EXEC, true);
+                    $this->close_channel(self::CHANNEL_EXEC);
                     throw $e;
                 }
         }
@@ -143,6 +165,7 @@ class SCP extends SSH2
 
         $sent = 0;
         while ($sent < $size) {
+            // @phpstan-ignore variable.undefined (Supported SCP modes select string data or a local file; other source flags are unsupported.)
             $temp = $mode & self::SOURCE_STRING ? substr($data, $sent, $packet_size) : fread($fp, $packet_size);
             $this->send_channel_packet(self::CHANNEL_EXEC, $temp);
             $sent += strlen($temp);
@@ -151,9 +174,10 @@ class SCP extends SSH2
                 $callback($sent);
             }
         }
-        $this->close_channel(self::CHANNEL_EXEC, true);
+        $this->close_channel(self::CHANNEL_EXEC);
 
-        if ($mode != self::SOURCE_STRING) {
+        if ($mode !== self::SOURCE_STRING) {
+            // @phpstan-ignore variable.undefined (Every supported non-string SCP source initializes $fp; other mode values are unsupported.)
             fclose($fp);
         }
     }
@@ -161,12 +185,10 @@ class SCP extends SSH2
     /**
      * Downloads a file from the SCP server.
      *
-     * Returns a string containing the contents of $remote_file if $local_file is left undefined or a boolean false if
-     * the operation was unsuccessful.  If $local_file is defined, returns true or false depending on the success of the
-     * operation
+     * Returns a string containing the contents of $remote_file if $local_file is left undefined.
+     * If $local_file is defined, writes the file locally and returns null.
      *
      * @param string|resource|null $local_file
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function get(string $remote_file, mixed $local_file = null, ?\Closure $progressCallback = null): ?string
     {
@@ -181,19 +203,22 @@ class SCP extends SSH2
 
         $this->send_channel_packet(self::CHANNEL_EXEC, chr(0));
 
-        if (!preg_match('#(?<perms>[^ ]+) (?<size>\d+) (?<name>.+)#', rtrim($info), $info)) {
-            $this->close_channel(self::CHANNEL_EXEC, true);
+        // a match always starts at the first character of a run of non-spaces, so (?<![^ ]) doesn't change what's matched;
+        // it stops PCRE from trying every other character too, which takes quadratic time on PHP < 7.2 or without PCRE's JIT
+        if (!preg_match('#(?<![^ ])(?<perms>[^ ]+) (?<size>\d+) (?<name>.+)#', rtrim($info), $info)) {
+            $this->close_channel(self::CHANNEL_EXEC);
             throw new UnexpectedSSHMessageException('Response did not meet expected format');
         }
 
         $fclose_check = false;
         if (is_resource($local_file)) {
             $fp = $local_file;
+            $content = null;
         } elseif (isset($local_file)) {
             try {
                 $fp = Files::open($local_file, 'wb');
             } catch (FileSystemException $e) {
-                $this->close_channel(self::CHANNEL_EXEC, true);
+                $this->close_channel(self::CHANNEL_EXEC);
                 throw $e;
             }
             $fclose_check = true;
@@ -204,7 +229,14 @@ class SCP extends SSH2
 
         $size = 0;
         while (true) {
-            $data = $this->get_scp_response(false);
+            try {
+                $data = $this->get_scp_response(false);
+            } catch (SSHChannelExitSignalException $e) {
+                if (is_null($local_file)) {
+                    $e->partialOutput = $content;
+                }
+                throw $e;
+            }
             // SCP usually seems to split stuff out into 16k chunks
             $length = strlen($data);
             $size += $length;
@@ -216,7 +248,7 @@ class SCP extends SSH2
                     $data = substr($data, 0, -$diff);
                 } else {
                     $type = $data[$offset] === chr(1) ? 'warning' : 'error';
-                    $this->close_channel(self::CHANNEL_EXEC, true);
+                    $this->close_channel(self::CHANNEL_EXEC);
                     throw new FileSystemException("Received a $type from server: " . substr($data, 1));
                 }
             }
@@ -236,7 +268,7 @@ class SCP extends SSH2
             }
         }
 
-        $this->close_channel(self::CHANNEL_EXEC, true);
+        $this->close_channel(self::CHANNEL_EXEC);
 
         if ($fclose_check) {
             fclose($fp);
@@ -255,9 +287,9 @@ class SCP extends SSH2
                 new UnexpectedValueException('Error reading additional SCP data');
         }
         // per https://goteleport.com/blog/scp-familiar-simple-insecure-slow/ non-zero responses mean there are errors
-        if ($check_for_null && in_array($response[0], ["\1", "\2"])) {
+        if ($check_for_null && in_array($response[0], ["\1", "\2"], true)) {
             $type = $response[0] === chr(1) ? 'warning' : 'error';
-            $this->close_channel(self::CHANNEL_EXEC, true);
+            $this->close_channel(self::CHANNEL_EXEC);
             throw new FileSystemException("Received a $type from server: " . substr($response, 1));
         }
         return $response;

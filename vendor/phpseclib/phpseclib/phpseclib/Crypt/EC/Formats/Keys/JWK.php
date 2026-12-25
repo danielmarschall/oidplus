@@ -17,16 +17,18 @@ namespace phpseclib4\Crypt\EC\Formats\Keys;
 
 use phpseclib4\Common\Functions\Strings;
 use phpseclib4\Crypt\Common\Formats\Keys\JWK as Progenitor;
-use phpseclib4\Crypt\EC\BaseCurves\{Base as BaseCurve, TwistedEdwards as TwistedEdwardsCurve};
+use phpseclib4\Crypt\EC\BaseCurves\{Base as BaseCurve, Prime, TwistedEdwards as TwistedEdwardsCurve};
 use phpseclib4\Crypt\EC\Curves\{Ed25519, secp256k1, secp256r1, secp384r1, secp521r1};
 use phpseclib4\Exception\{InvalidArgumentException, UnexpectedValueException, UnsupportedCurveException};
 use phpseclib4\Math\BigInteger;
+use phpseclib4\Math\Common\FiniteField\Integer;
+
+use function str_replace;
 
 /**
  * JWK Formatted EC Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class JWK extends Progenitor
 {
@@ -35,7 +37,22 @@ abstract class JWK extends Progenitor
     /**
      * Break a public or private key down into its constituent components
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @return array{
+     *     curve: TwistedEdwardsCurve,
+     *     QA: list<Integer>,
+     * }|array{
+     *     curve: TwistedEdwardsCurve,
+     *     QA: list<Integer>,
+     *     dA: BigInteger,
+     *     secret: string,
+     * }|array{
+     *     curve: Prime,
+     *     QA: list<Integer>,
+     * }|array{
+     *     curve: Prime,
+     *     QA: list<Integer>,
+     *     dA: BigInteger,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -74,10 +91,10 @@ abstract class JWK extends Progenitor
         if ($curve instanceof TwistedEdwardsCurve) {
             $QA = self::extractPoint(Strings::base64url_decode($key->x), $curve);
             if (!isset($key->d)) {
-                return compact('curve', 'QA');
+                return ['curve' => $curve, 'QA' => $QA];
             }
-            $arr = $curve->extractSecret(Strings::base64url_decode($key->d));
-            return compact('curve', 'QA') + $arr;
+            $arr = $curve->extractSecret(Strings::base64url_decode($key->d)); // @phpstan-ignore method.notFound (Built-in Ed25519 and Ed448 curves provide extractSecret().)
+            return ['curve' => $curve, 'QA' => $QA] + $arr;
         }
 
         $QA = [
@@ -90,14 +107,14 @@ abstract class JWK extends Progenitor
         }
 
         if (!isset($key->d)) {
-            return compact('curve', 'QA');
+            return ['curve' => $curve, 'QA' => $QA];
         }
 
         $dA = new BigInteger(Strings::base64url_decode($key->d), 256);
 
         $curve->rangeCheck($dA);
 
-        return compact('curve', 'dA', 'QA');
+        return ['curve' => $curve, 'dA' => $dA, 'QA' => $QA];
     }
 
     /**
@@ -126,7 +143,8 @@ abstract class JWK extends Progenitor
     /**
      * Return the array superstructure for an EC public key
      *
-     * @param \phpseclib4\Math\Common\FiniteField\Integer[] $publicKey
+     * @param Integer[] $publicKey
+     * @return array{kty: string, crv: string, x: string, y?: string}
      */
     private static function savePublicKeyHelper(BaseCurve $curve, array $publicKey): array
     {
@@ -134,7 +152,7 @@ abstract class JWK extends Progenitor
             return [
                 'kty' => 'OKP',
                 'crv' => $curve instanceof Ed25519 ? 'Ed25519' : 'Ed448',
-                'x' => Strings::base64url_encode($curve->encodePoint($publicKey)),
+                'x' => Strings::base64url_encode($curve->encodePoint($publicKey)), // @phpstan-ignore method.notFound (Built-in Ed25519 and Ed448 curves provide encodePoint().)
             ];
         }
 
@@ -149,7 +167,8 @@ abstract class JWK extends Progenitor
     /**
      * Convert an EC public key to the appropriate format
      *
-     * @param \phpseclib4\Math\Common\FiniteField\Integer[] $publicKey
+     * @param Integer[] $publicKey
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(BaseCurve $curve, array $publicKey, array $options = []): string
     {
@@ -161,7 +180,8 @@ abstract class JWK extends Progenitor
     /**
      * Convert a private key to the appropriate format.
      *
-     * @param \phpseclib4\Math\Common\FiniteField\Integer[] $publicKey
+     * @param Integer[] $publicKey
+     * @param array<string, mixed> $options
      */
     public static function savePrivateKey(
         #[\SensitiveParameter] BigInteger $privateKey,

@@ -62,20 +62,24 @@ use phpseclib4\Crypt\{
     Twofish
 };
 use phpseclib4\Crypt\Common\{PrivateKey, SymmetricKey};
-use phpseclib4\Exception\{ConnectionClosedException,
+use phpseclib4\Exception\{
+    ConnectionClosedException,
     InvalidArgumentException,
     InvalidModeException,
     InvalidPacketLengthException,
     InvalidStateException,
     LengthException,
     NoSupportedAlgorithmsException,
+    ResourceLimitException,
     ServiceUnavailableException,
+    SSHChannelExitSignalException,
     TimeoutException,
     UnexpectedSSHMessageException,
     UnexpectedValueException,
     UnsupportedAlgorithmException,
     UnsupportedCurveException,
-    UnsupportedValueException};
+    UnsupportedValueException
+};
 use phpseclib4\Math\BigInteger;
 use phpseclib4\Net\SSH2\{
     ChannelConnectionFailureReason,
@@ -85,13 +89,81 @@ use phpseclib4\Net\SSH2\{
     TerminalMode
 };
 use phpseclib4\System\SSH\Agent;
+use phpseclib4\System\SSH\Agent\Identity;
+
+use function array_diff;
+use function array_intersect;
+use function array_key_exists;
+use function array_merge;
+use function array_shift;
+use function array_values;
+use function base64_encode;
+use function bin2hex;
+use function chr;
+use function count;
+use function dechex;
+use function defined;
+use function deflate_add;
+use function deflate_init;
+use function explode;
+use function extension_loaded;
+use function fclose;
+use function feof;
+use function fgets;
+use function floor;
+use function flush;
+use function fopen;
+use function fread;
+use function fseek;
+use function fsockopen;
+use function ftell;
+use function function_exists;
+use function fwrite;
+use function get_resource_type;
+use function hash_equals;
+use function hrtime;
+use function implode;
+use function in_array;
+use function inflate_init;
+use function ini_get;
+use function is_array;
+use function is_bool;
+use function is_resource;
+use function is_string;
+use function ltrim;
+use function max;
+use function min;
+use function ob_flush;
+use function ord;
+use function pack;
+use function preg_match;
+use function preg_replace;
+use function preg_replace_callback;
+use function random_bytes;
+use function round;
+use function rtrim;
+use function sprintf;
+use function str_ends_with;
+use function str_pad;
+use function str_repeat;
+use function str_replace;
+use function str_starts_with;
+use function stream_get_contents;
+use function stream_select;
+use function stream_set_blocking;
+use function stream_set_timeout;
+use function strlen;
+use function strpos;
+use function substr;
+use function unpack;
+use function version_compare;
 
 /**
  * Pure-PHP implementation of SSHv2.
  *
  * @author  Jim Wigginton <terrafrost@php.net>
  */
-class SSH2
+class SSH2 implements \Stringable
 {
     /**#@+
      * Compression Types
@@ -131,8 +203,8 @@ class SSH2
      *     open request, and 'sender channel' is the channel number allocated by
      *     the other side.
      *
-     * @see \phpseclib4\Net\SSH2::send_channel_packet()
-     * @see \phpseclib4\Net\SSH2::get_channel_packet()
+     * @see self::send_channel_packet()
+     * @see self::get_channel_packet()
      */
     public const CHANNEL_EXEC          = 1; // PuTTy uses 0x100
     public const CHANNEL_SHELL         = 2;
@@ -143,13 +215,13 @@ class SSH2
     /**
      * Returns the message numbers
      *
-     * @see \phpseclib4\Net\SSH2::getLog()
+     * @see self::getLog()
      */
     public const LOG_SIMPLE = 1;
     /**
      * Returns the message content
      *
-     * @see \phpseclib4\Net\SSH2::getLog()
+     * @see self::getLog()
      */
     public const LOG_COMPLEX = 2;
     /**
@@ -171,20 +243,28 @@ class SSH2
     /**
      * Make sure that the log never gets larger than this
      *
-     * @see \phpseclib4\Net\SSH2::getLog()
+     * @see self::getLog()
      */
     public const LOG_MAX_SIZE = 1048576; // 1024 * 1024
 
     /**
+     * The maximum number of debug messages that are kept
+     *
+     * Older ones are discarded once this is reached so that a server sending lots of SSH_MSG_DEBUG messages (for example)
+     * can't make the list grow until PHP runs out of memory
+     */
+    private const DEBUG_MESSAGES_MAX_COUNT = 100;
+
+    /**
      * Returns when a string matching $expect exactly is found
      *
-     * @see \phpseclib4\Net\SSH2::read()
+     * @see self::read()
      */
     public const READ_SIMPLE = 1;
     /**
      * Returns when a string matching the regular expression $expect is found
      *
-     * @see \phpseclib4\Net\SSH2::read()
+     * @see self::read()
      */
     public const READ_REGEX = 2;
     /**
@@ -193,7 +273,7 @@ class SSH2
      * Some data packets may only contain a single character so it may be necessary
      * to call read() multiple times when using this option
      *
-     * @see \phpseclib4\Net\SSH2::read()
+     * @see self::read()
      */
     public const READ_NEXT = 3;
 
@@ -220,21 +300,25 @@ class SSH2
     /**
      * Error information
      *
-     * @see self::getErrors()
-     * @see self::getLastError()
+     * @var list<string>
+     * @see self::getDebugMessages()
      */
-    private array $errors = [];
+    private array $debugMessages = [];
 
     /**
-     * Server Identifier
-     *
      * @see self::getServerIdentification()
      */
-    protected string $server_identifier;
+    protected string $server_identifier = '';
+
+    /**
+     * @see self::getRawServerIdentification()
+     */
+    protected string $raw_server_identifier;
 
     /**
      * Key Exchange Algorithms
      *
+     * @var list<string>
      * @see self::getKexAlgorithims()
      */
     private array $kex_algorithms;
@@ -244,7 +328,7 @@ class SSH2
      *
      * @see self::getMethodsNegotiated()
      */
-    private ?string $kex_algorithm;
+    private ?string $kex_algorithm = null;
 
     /**
      * Minimum Diffie-Hellman Group Bit Size in RFC 4419 Key Exchange Methods
@@ -268,78 +352,76 @@ class SSH2
     private int $kex_dh_group_size_max = 4096;
 
     /**
-     * Server Host Key Algorithms
-     *
+     * @var list<string>
      * @see self::getServerHostKeyAlgorithms()
      */
     private array $server_host_key_algorithms;
 
     /**
-     * Supported Private Key Algorithms
-     *
      * In theory this should be the same as the Server Host Key Algorithms but, in practice,
      * some servers (eg. Azure) will support rsa-sha2-512 as a server host key algorithm but
      * not a private key algorithm
      *
+     * @var array<int, string>
      * @see self::privatekey_login()
      */
     private array $supported_private_key_algorithms;
 
     /**
-     * Encryption Algorithms: Client to Server
-     *
+     * @var list<string>
      * @see self::getEncryptionAlgorithmsClient2Server()
      */
     private array $encryption_algorithms_client_to_server;
 
     /**
-     * Encryption Algorithms: Server to Client
-     *
+     * @var list<string>
      * @see self::getEncryptionAlgorithmsServer2Client()
      */
     private array $encryption_algorithms_server_to_client;
 
     /**
-     * MAC Algorithms: Client to Server
-     *
+     * @var list<string>
      * @see self::getMACAlgorithmsClient2Server()
      */
     private array $mac_algorithms_client_to_server;
 
     /**
-     * MAC Algorithms: Server to Client
-     *
+     * @var list<string>
      * @see self::getMACAlgorithmsServer2Client()
      */
     private array $mac_algorithms_server_to_client;
 
     /**
-     * Compression Algorithms: Client to Server
-     *
+     * @var list<string>
      * @see self::getCompressionAlgorithmsClient2Server()
      */
     private array $compression_algorithms_client_to_server;
 
     /**
-     * Compression Algorithms: Server to Client
-     *
+     * @var list<string>
      * @see self::getCompressionAlgorithmsServer2Client()
      */
     private array $compression_algorithms_server_to_client;
 
     /**
-     * Languages: Server to Client
+     * @var list<string>
      */
     private array $languages_server_to_client;
 
     /**
-     * Languages: Client to Server
+     * @var list<string>
      */
     private array $languages_client_to_server;
 
     /**
      * Preferred Algorithms
      *
+     * @var array{
+     *     kex?: array<string>,
+     *     hostkey?: array<string>,
+     *     client_to_server?: array{crypt?: array<string>, comp?: array<string>, mac?: array<string>},
+     *     server_to_client?: array{crypt?: array<string>, comp?: array<string>, mac?: array<string>},
+     * }
      * @see self::setPreferredAlgorithms()
      */
     private array $preferred = [];
@@ -384,14 +466,14 @@ class SSH2
      *
      * Used by GCM
      */
-    private ?string $decryptInvocationCounter;
+    private ?string $decryptInvocationCounter = null;
 
     /**
      * Fixed Part of Nonce
      *
      * Used by GCM
      */
-    private ?string $decryptFixedPart;
+    private ?string $decryptFixedPart = null;
 
     /**
      * Server to Client Length Encryption Object
@@ -479,8 +561,6 @@ class SSH2
     private ?int $hmac_size = null;
 
     /**
-     * Server Public Host Key
-     *
      * @see self::getServerPublicHostKey()
      */
     private string $server_public_host_key;
@@ -499,8 +579,6 @@ class SSH2
     private ?string $session_id = null;
 
     /**
-     * Exchange hash
-     *
      * The current exchange hash
      *
      * @see self::key_exchange()
@@ -526,10 +604,9 @@ class SSH2
     private int $get_seq_no = 0;
 
     /**
-     * Server Channels
-     *
      * Maps client channels to server channels
      *
+     * @var array<int, int>
      * @see self::get_channel_packet()
      * @see self::exec()
      */
@@ -541,6 +618,7 @@ class SSH2
      * If a client requests a packet from one channel but receives two packets from another those packets should
      * be placed in a buffer
      *
+     * @var array<int, array<int, string>>
      * @see self::get_channel_packet()
      * @see self::exec()
      */
@@ -552,18 +630,24 @@ class SSH2
      * If a client sends a packet and receives a timeout error mid-transmission, buffer the data written so it
      * can be de-duplicated upon resuming write
      *
+     * @var array<int, string>
      * @see self::send_channel_packet()
      */
     private array $channel_buffers_write = [];
 
     /**
-     * Channel Status
-     *
      * Contains the type of the last sent message
      *
+     * @var array<int, int>
      * @see self::get_channel_packet()
      */
     protected array $channel_status = [];
+
+    /**
+     * @var array<int, SSHChannelExitSignalException>
+     * @see self::get_channel_packet()
+     */
+    protected array $exit_signal_exceptions = [];
 
     /**
      * The identifier of the interactive channel which was opened most recently
@@ -577,27 +661,24 @@ class SSH2
      *
      * Maximum packet size indexed by channel
      *
+     * @var array<int, int>
      * @see self::send_channel_packet()
      */
     protected array $packet_size_client_to_server = [];
 
     /**
-     * Message Number Log
-     *
+     * @var list<string>
      * @see self::getLog()
      */
     private array $message_number_log = [];
 
     /**
-     * Message Log
-     *
+     * @var list<string>
      * @see self::getLog()
      */
     private array $message_log = [];
 
     /**
-     * The Window Size
-     *
      * Bytes the other party can send before it must wait for the window to be adjusted (0x7FFFFFFF = 2GB)
      *
      * @see self::send_channel_packet()
@@ -618,19 +699,17 @@ class SSH2
     private int $window_resize = 0x40000000;
 
     /**
-     * Window size, server to client
-     *
      * Window size indexed by channel
      *
+     * @var array<int, int>
      * @see self::send_channel_packet()
      */
     protected array $window_size_server_to_client = [];
 
     /**
-     * Window size, client to server
-     *
      * Window size indexed by channel
      *
+     * @var array<int, int>
      * @see self::get_channel_packet()
      */
     private array $window_size_client_to_server = [];
@@ -654,8 +733,6 @@ class SSH2
     private string $signature_format = '';
 
     /**
-     * Interactive Buffer
-     *
      * @see self::read()
      */
     private string $interactiveBuffer = '';
@@ -671,8 +748,6 @@ class SSH2
     private int $log_size = 0;
 
     /**
-     * Timeout
-     *
      * Is overwritten by the constructor BUT if you're mocking the object
      * the constructor may be bypassed, hence our setting it to -1 initially
      *
@@ -683,9 +758,11 @@ class SSH2
     /**
      * Current Timeout
      *
+     * Counts down from the timeout. false means there's no timeout; 0 can't mean that since the countdown can end on it
+     *
      * @see SSH2::get_channel_packet()
      */
-    protected int|float|null $curTimeout = null;
+    protected int|float|false $curTimeout = false;
 
     /**
      * Keep Alive Interval
@@ -698,7 +775,7 @@ class SSH2
      * Real-time log file pointer
      *
      * @see self::_append_log()
-     * @var resource|closed-resource
+     * @var resource|false|closed-resource|null
      */
     private $realtime_log_file;
 
@@ -731,14 +808,14 @@ class SSH2
     private bool $quiet_mode = false;
 
     /**
-     * Time of last read/write network activity
+     * Time of last read/write network activity, in nanoseconds from hrtime()
      */
-    private ?float $last_packet = null;
+    private int|float|null $last_packet = null;
 
     /**
      * Exit status returned from ssh if any
      */
-    private int $exit_status;
+    private ?int $exit_status = null;
 
     /**
      * Flag to request a PTY when using exec()
@@ -750,11 +827,9 @@ class SSH2
     /**
      * Contents of stdError
      */
-    private string $stdErrorLog;
+    private string $stdErrorLog = '';
 
     /**
-     * The Last Interactive Response
-     *
      * @see self::_keyboard_interactive_process()
      */
     private string $last_interactive_response = '';
@@ -762,13 +837,12 @@ class SSH2
     /**
      * Keyboard Interactive Request / Responses
      *
+     * @var array<string, string>
      * @see self::_keyboard_interactive_process()
      */
     private array $keyboard_requests_responses = [];
 
     /**
-     * Banner Message
-     *
      * Quoting from the RFC, "in some jurisdictions, sending a warning message before
      * authentication may be relevant for getting legal protection."
      *
@@ -785,22 +859,16 @@ class SSH2
     protected bool $is_timeout = false;
 
     /**
-     * Log Boundary
-     *
      * @see self::_format_log()
      */
     private string $log_boundary = ':';
 
     /**
-     * Log Long Width
-     *
      * @see self::_format_log()
      */
     private int $log_long_width = 65;
 
     /**
-     * Log Short Width
-     *
      * @see self::_format_log()
      */
     private int $log_short_width = 16;
@@ -840,8 +908,6 @@ class SSH2
     private int $windowRows = 24;
 
     /**
-     * Crypto Engine
-     *
      * @see self::setCryptoEngine()
      * @see self::_key_exchange()
      */
@@ -859,6 +925,19 @@ class SSH2
      * @var array<string, \WeakReference<SSH2>>
      */
     private static array $connections;
+
+    /**
+     * Was agent forwarding requested (and accepted) on this connection?
+     *
+     * The same Agent object can be used with more than one connection so this is tracked here and
+     * not in Agent
+     */
+    private bool $agent_forwarding_active = false;
+
+    /**
+     * How many extra bytes of padding should the next packet have?
+     */
+    private int $extra_padding = 0;
 
     /**
      * Send the identification string first?
@@ -880,13 +959,12 @@ class SSH2
      */
     private bool $login_credentials_finalized = false;
 
-    /**
-     * Binary Packet Buffer
-     */
     private ?object $binary_packet_buffer = null;
 
     /**
      * Authentication Credentials
+     *
+     * @var list<non-empty-list<string|PrivateKey|array<string, string>|Agent>>
      */
     protected array $auth = [];
 
@@ -898,6 +976,7 @@ class SSH2
     /**
      * The authentication methods that may productively continue authentication.
      *
+     * @var list<string>|null
      * @see https://tools.ietf.org/html/rfc4252#section-5.1
      */
     private ?array $auth_methods_to_continue = null;
@@ -922,14 +1001,8 @@ class SSH2
      */
     private \InflateContext $decompress_context;
 
-    /**
-     * Regenerate Compression Context
-     */
     private bool $regenerate_compression_context = false;
 
-    /**
-     * Regenerate Decompression Context
-     */
     private bool $regenerate_decompression_context = false;
 
     /**
@@ -966,11 +1039,10 @@ class SSH2
     private bool $keyExchangeInProgress = false;
 
     /**
-     * KEX Buffer
-     *
      * If we're in the middle of a key exchange we want to buffer any additional packets we get until
      * the key exchange is over
      *
+     * @var list<string>
      * @see self::_get_binary_packet()
      * @see self::_key_exchange()
      * @see self::exec()
@@ -978,8 +1050,6 @@ class SSH2
     private array $kex_buffer = [];
 
     /**
-     * Strict KEX Flag
-     *
      * If kex-strict-s-v00@openssh.com is present in the first KEX packet it need not
      * be present in subsequent packet
      *
@@ -989,8 +1059,16 @@ class SSH2
     private bool $strict_kex_flag = false;
 
     /**
-     * Default Constructor.
+     * Time of last read/write network activity
      *
+     * @see self::_key_exchange()
+     * @see self::getKEXCount()
+     */
+    private int $kex_count = 0;
+
+    private string $resourceId = '';
+
+    /**
      * $host can either be a string, representing the host, or a stream resource.
      * If $host is a stream resource then $port doesn't do anything, altho $timeout
      * still will be used
@@ -1000,7 +1078,8 @@ class SSH2
      */
     public function __construct(mixed $host, int $port = 22, int $timeout = 10)
     {
-        self::$connections[$this->getResourceId()] = \WeakReference::create($this);
+        $this->resourceId = '{' . bin2hex(random_bytes(16)) . '}';
+        self::$connections[$this->resourceId] = \WeakReference::create($this);
 
         $this->timeout = $timeout;
 
@@ -1020,8 +1099,6 @@ class SSH2
      *
      * Possible $engine values:
      * OpenSSL, Eval, PHP
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function setCryptoEngine(string $engine): void
     {
@@ -1029,13 +1106,9 @@ class SSH2
     }
 
     /**
-     * Send Identification String First
-     *
      * https://tools.ietf.org/html/rfc4253#section-4.2 says "when the connection has been established,
      * both sides MUST send an identification string". It does not say which side sends it first. In
      * theory it shouldn't matter but it is a fact of life that some SSH servers are simply buggy
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function sendIdentificationStringFirst(): void
     {
@@ -1043,13 +1116,9 @@ class SSH2
     }
 
     /**
-     * Send Identification String Last
-     *
      * https://tools.ietf.org/html/rfc4253#section-4.2 says "when the connection has been established,
      * both sides MUST send an identification string". It does not say which side sends it first. In
      * theory it shouldn't matter but it is a fact of life that some SSH servers are simply buggy
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function sendIdentificationStringLast(): void
     {
@@ -1062,8 +1131,6 @@ class SSH2
      * https://tools.ietf.org/html/rfc4253#section-7.1 says "key exchange begins by each sending
      * sending the [SSH_MSG_KEXINIT] packet". It does not say which side sends it first. In theory
      * it shouldn't matter but it is a fact of life that some SSH servers are simply buggy
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function sendKEXINITFirst(): void
     {
@@ -1076,8 +1143,6 @@ class SSH2
      * https://tools.ietf.org/html/rfc4253#section-7.1 says "key exchange begins by each sending
      * sending the [SSH_MSG_KEXINIT] packet". It does not say which side sends it first. In theory
      * it shouldn't matter but it is a fact of life that some SSH servers are simply buggy
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function sendKEXINITLast(): void
     {
@@ -1091,17 +1156,21 @@ class SSH2
      * "The general approach to `EINTR` is to simply handle the error and retry the operation again"
      *
      * This wrapper does that loop
+     *
+     * @param array<resource>|null $read
+     * @param array<resource>|null $write
+     * @param array<resource>|null $except
      */
     private static function stream_select(?array &$read, ?array &$write, ?array &$except, ?int $seconds, ?int $microseconds = null): int|false
     {
         $remaining = $seconds + $microseconds / 1000000;
-        $start = microtime(true);
+        $start = hrtime(true);
         while (true) {
             $result = @stream_select($read, $write, $except, $seconds, $microseconds);
             if ($result !== false) {
                 return $result;
             }
-            $elapsed = microtime(true) - $start;
+            $elapsed = (hrtime(true) - $start) / 1e9;
             $seconds = (int) ($remaining - floor($elapsed));
             $microseconds = (int) (1000000 * ($remaining - $seconds));
             if ($elapsed >= $remaining) {
@@ -1121,23 +1190,23 @@ class SSH2
 
         $this->bitmap |= self::MASK_CONSTRUCTOR;
 
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ?: false;
 
         if (!is_resource($this->fsock)) {
-            $start = microtime(true);
+            $start = hrtime(true);
             // with stream_select a timeout of 0 means that no timeout takes place;
             // with fsockopen a timeout of 0 means that you instantly timeout
-            // to resolve this incompatibility a timeout of 100,000 will be used for fsockopen if timeout is 0
-            $this->fsock = @fsockopen($this->host, $this->port, $errno, $errstr, $this->curTimeout == 0 ? 100000 : $this->curTimeout);
+            // to resolve this incompatibility a timeout of 3,600 (an hour) will be used for fsockopen if timeout is 0
+            $this->fsock = @fsockopen($this->host, $this->port, $errno, $errstr, $this->curTimeout === false ? 3600 : $this->curTimeout);
             if (!$this->fsock) {
                 $host = $this->host . ':' . $this->port;
                 throw new ServiceUnavailableException(rtrim("Cannot connect to $host. Error $errno. $errstr"));
             }
-            $elapsed = microtime(true) - $start;
+            $elapsed = (hrtime(true) - $start) / 1e9;
 
-            if ($this->curTimeout) {
+            if ($this->curTimeout !== false) {
                 $this->curTimeout -= $elapsed;
-                if ($this->curTimeout < 0) {
+                if ($this->curTimeout <= 0) {
                     throw new TimeoutException('Connection timed out whilst attempting to open socket connection');
                 }
             }
@@ -1150,9 +1219,9 @@ class SSH2
         $this->identifier = $this->generate_identifier();
 
         if ($this->send_id_string_first) {
-            $start = microtime(true);
+            $start = hrtime(true);
             fwrite($this->fsock, $this->identifier . "\r\n");
-            $elapsed = round(microtime(true) - $start, 4);
+            $elapsed = round((hrtime(true) - $start) / 1e9, 4);
             if (defined('NET_SSH2_LOGGING')) {
                 $this->append_log("-> (network: $elapsed)", $this->identifier . "\r\n");
             }
@@ -1167,42 +1236,60 @@ class SSH2
            MUST be able to process such lines." */
         $data = '';
         $totalElapsed = 0;
-        while (!feof($this->fsock) && !preg_match('#(.*)^(SSH-(\d\.\d+).*)#ms', $data, $matches)) {
-            $line = '';
-            while (true) {
-                if ($this->curTimeout) {
-                    if ($this->curTimeout < 0) {
-                        throw new TimeoutException('Connection timed out whilst receiving server identification string');
-                    }
-                    $read = [$this->fsock];
-                    $write = $except = null;
-                    $start = microtime(true);
-                    $sec = (int) floor($this->curTimeout);
-                    $usec = (int) (1000000 * ($this->curTimeout - $sec));
-                    if (static::stream_select($read, $write, $except, $sec, $usec) === false) {
-                        throw new TimeoutException('Connection timed out whilst receiving server identification string');
-                    }
-                    $elapsed = microtime(true) - $start;
-                    $totalElapsed += $elapsed;
-                    $this->curTimeout -= $elapsed;
-                }
-
-                $temp = stream_get_line($this->fsock, 255, "\n");
-                if ($temp === false) {
-                    throw new UnexpectedValueException('Error reading SSH identification string; are you sure you\'re connecting to an SSH server?');
-                }
-
-                $line .= $temp;
-                if (strlen($temp) == 255) {
-                    continue;
-                }
-
-                $line .= "\n";
-
-                break;
+        $line = '';
+        $lines = 0;
+        // when there's a timeout the stream is made non-blocking so that fgets() returns what's been received thus far,
+        // even if it's not a complete line. otherwise, fgets() could wait a lot longer than the timeout
+        if ($this->curTimeout !== false) {
+            stream_set_blocking($this->fsock, false);
+        }
+        // only the current line needs to be checked - the previous ones have already been checked. re-checking all of
+        // $data after every line takes quadratic time when the server sends lots of lines and, once there's enough data,
+        // PCRE's backtrack limit is hit and the identification string is never found
+        while (!feof($this->fsock) && !preg_match('#^SSH-(\d\.\d+).*\n#s', $line, $matches)) {
+            if (str_ends_with($line, "\n")) {
+                $data .= $line;
+                $line = '';
+                $lines++;
             }
 
-            $data .= $line;
+            // without these limits a server could make the client run out of memory. OpenSSH uses the same ones:
+            // https://github.com/openssh/openssh-portable/blob/V_9_9_P1/ssh.h#L103-L104
+            if ($lines >= 1024 || strlen($line) > 8192) {
+                $this->bitmap = 0;
+                fclose($this->fsock);
+                throw new ResourceLimitException('Too much data received before the SSH identification string');
+            }
+
+            if ($this->curTimeout !== false) {
+                if ($this->curTimeout <= 0) {
+                    throw new TimeoutException('Connection timed out whilst receiving server identification string');
+                }
+                $read = [$this->fsock];
+                $write = $except = null;
+                $start = hrtime(true);
+                $sec = (int) floor($this->curTimeout);
+                $usec = (int) (1000000 * ($this->curTimeout - $sec));
+                if (self::stream_select($read, $write, $except, $sec, $usec) === false) {
+                    throw new TimeoutException('Connection timed out whilst receiving server identification string');
+                }
+                $elapsed = (hrtime(true) - $start) / 1e9;
+                $totalElapsed += $elapsed;
+                $this->curTimeout -= $elapsed;
+            }
+
+            $temp = fgets($this->fsock, 255);
+            if ($temp === '' || $temp === false) {
+                if ($this->curTimeout !== false && !feof($this->fsock)) {
+                    continue;
+                }
+                throw new UnexpectedValueException("Error reading SSH identification string; are you sure you're connecting to an SSH server?");
+            }
+            $line .= $temp;
+        }
+        $data .= $line;
+        if ($this->curTimeout !== false) {
+            stream_set_blocking($this->fsock, true);
         }
 
         if (defined('NET_SSH2_LOGGING')) {
@@ -1211,25 +1298,22 @@ class SSH2
 
         if (feof($this->fsock)) {
             $this->bitmap = 0;
-            throw new ConnectionClosedException('Connection closed by server; are you sure you\'re connected to an SSH server?');
+            throw new ConnectionClosedException("Connection closed by server; are you sure you're connected to an SSH server?");
         }
-
-        $extra = $matches[1];
 
         // earlier the SSH specs were quoted.
         // "The server MAY send other lines of data before sending the version string." they said.
         // the implication of this is that the lines of data before the server string are *not* a part of it
         // getting this right is important because the correct server identifier needs to be fed into the
         // exchange hash for the shared keys to be calculated correctly
-        $data = explode("\r\n", trim($data, "\r\n"));
-        $this->server_identifier = $data[count($data) - 1];
-        if (strlen($extra)) {
-            $this->errors[] = $data;
-        }
+        $this->raw_server_identifier = $data;
+        $this->server_identifier = rtrim($line, "\r\n");
 
-        if (version_compare($matches[3], '1.99', '<')) {
+        // @phpstan-ignore variable.undefined (the loop only exits without a match on feof, which throws above; otherwise $matches was set by its preg_match)
+        if (version_compare($matches[1], '1.99', '<')) {
             $this->bitmap = 0;
-            throw new UnsupportedValueException("Cannot connect to SSH $matches[3] servers");
+            // @phpstan-ignore variable.undefined (the loop only exits without a match on feof, which throws above; otherwise $matches was set by its preg_match)
+            throw new UnsupportedValueException("Cannot connect to SSH $matches[1] servers");
         }
 
         // Ubuntu's OpenSSH from 5.8 to 6.9 didn't work with multiple channels. see
@@ -1245,15 +1329,15 @@ class SSH2
         $this->errorOnMultipleChannels = $match;
 
         if (!$this->send_id_string_first) {
-            $start = microtime(true);
+            $start = hrtime(true);
             fwrite($this->fsock, $this->identifier . "\r\n");
-            $elapsed = round(microtime(true) - $start, 4);
+            $elapsed = round((hrtime(true) - $start) / 1e9, 4);
             if (defined('NET_SSH2_LOGGING')) {
                 $this->append_log("-> (network: $elapsed)", $this->identifier . "\r\n");
             }
         }
 
-        $this->last_packet = microtime(true);
+        $this->last_packet = hrtime(true);
 
         if (!$this->send_kex_first) {
             $response = $this->get_binary_packet_or_close(MessageType::KEXINIT);
@@ -1291,18 +1375,16 @@ class SSH2
             $ext[] = 'bcmath';
         }
 
-        if (!empty($ext)) {
+        if ($ext !== []) {
             $identifier .= ' (' . implode(', ', $ext) . ')';
         }
 
         return $identifier;
     }
 
-    /**
-     * Key Exchange
-     */
     private function key_exchange(?string $kexinit_payload_server = null): bool
     {
+        $this->kex_count++;
         $this->bytesTransferredSinceLastKEX = 0;
 
         $preferred = $this->preferred;
@@ -1332,8 +1414,8 @@ class SSH2
 
         // some SSH servers have buggy implementations of some of the above algorithms
         switch (true) {
-            case $this->server_identifier == 'SSH-2.0-SSHD':
-            case substr($this->server_identifier, 0, 13) == 'SSH-2.0-DLINK':
+            case $this->server_identifier === 'SSH-2.0-SSHD':
+            case str_starts_with($this->server_identifier, 'SSH-2.0-DLINK'):
                 if (!isset($preferred['server_to_client']['mac'])) {
                     $s2c_mac_algorithms = array_values(array_diff(
                         $s2c_mac_algorithms,
@@ -1347,7 +1429,7 @@ class SSH2
                     ));
                 }
                 break;
-            case substr($this->server_identifier, 0, 24) == 'SSH-2.0-TurboFTP_SERVER_':
+            case str_starts_with($this->server_identifier, 'SSH-2.0-TurboFTP_SERVER_'):
                 if (!isset($preferred['server_to_client']['crypt'])) {
                     $s2c_encryption_algorithms = array_values(array_diff(
                         $s2c_encryption_algorithms,
@@ -1381,6 +1463,7 @@ class SSH2
             0 // reserved for future extension
         );
 
+        $extra_packets = 0;
         if (!isset($kexinit_payload_server) && $send_kex) {
             $this->send_binary_packet($kexinit_payload_client);
 
@@ -1392,6 +1475,31 @@ class SSH2
                     case MessageType::DISCONNECT:
                         $this->handleDisconnect($kexinit_payload_server);
                 }
+
+                // packets that are buffered during a key re-exchange were sent with the old keys and are processed
+                // once the key re-exchange is done. packets that are sent before the server's SSH_MSG_KEXINIT during
+                // the initial key exchange aren't encrypted or authenticated, so they can't be processed later as
+                // though they had been. SSH_MSG_IGNORE, SSH_MSG_DEBUG and SSH_MSG_UNIMPLEMENTED can be sent at any
+                // time, per https://www.rfc-editor.org/rfc/rfc4253#section-11, so those are skipped. anything else is
+                // a protocol error
+                if ($this->session_id === null) {
+                    $type = strlen($kexinit_payload_server) ? ord($kexinit_payload_server[0]) : -1;
+                    switch ($type) {
+                        case MessageType::IGNORE:
+                        case MessageType::DEBUG:
+                        case MessageType::UNIMPLEMENTED:
+                            $extra_packets++;
+                            // there's no reason for a server to send lots of these
+                            if ($extra_packets > 32) {
+                                $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
+                                throw new ResourceLimitException('Too many packets received before SSH_MSG_KEXINIT');
+                            }
+                            continue 2;
+                    }
+                    $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
+                    throw new UnexpectedSSHMessageException('Expected SSH_MSG_KEXINIT');
+                }
+
                 $this->kex_buffer[] = $kexinit_payload_server;
             }
 
@@ -1413,14 +1521,13 @@ class SSH2
             $this->compression_algorithms_server_to_client,
             $this->languages_client_to_server,
             $this->languages_server_to_client,
-            //$first_kex_packet_follows
         ] = Strings::unpackSSH2('L10C', $response);
         if (in_array('kex-strict-s-v00@openssh.com', $this->kex_algorithms)) {
-            if (!isset($this->session_id)) {
+            if ($this->session_id === null) {
                 // [kex-strict-s-v00@openssh.com is] only valid in the initial SSH2_MSG_KEXINIT and MUST be ignored
                 // if [it is] present in subsequent SSH2_MSG_KEXINIT packets
                 $this->strict_kex_flag = true;
-                if (count($this->kex_buffer)) {
+                if ($extra_packets) {
                     throw new UnexpectedValueException('Possible Terrapin Attack detected');
                 }
             }
@@ -1437,16 +1544,18 @@ class SSH2
         // we don't initialize any crypto-objects, yet - we do that, later. for now, we need the lengths to make the
         // diffie-hellman key exchange as fast as possible
         $decrypt = self::array_intersect_first($s2c_encryption_algorithms, $this->encryption_algorithms_server_to_client);
-        if (!$decrypt || ($decryptKeyLength = $this->encryption_algorithm_to_key_size($decrypt)) === null) {
+        if (!$decrypt) {
             $this->disconnect_helper(DisconnectReason::KEY_EXCHANGE_FAILED);
             throw new NoSupportedAlgorithmsException('No compatible server to client encryption algorithms found');
         }
+        $decryptKeyLength = $this->encryption_algorithm_to_key_size($decrypt);
 
         $encrypt = self::array_intersect_first($c2s_encryption_algorithms, $this->encryption_algorithms_client_to_server);
-        if (!$encrypt || ($encryptKeyLength = $this->encryption_algorithm_to_key_size($encrypt)) === null) {
+        if (!$encrypt) {
             $this->disconnect_helper(DisconnectReason::KEY_EXCHANGE_FAILED);
             throw new NoSupportedAlgorithmsException('No compatible client to server encryption algorithms found');
         }
+        $encryptKeyLength = $this->encryption_algorithm_to_key_size($encrypt);
 
         // through diffie-hellman key exchange a symmetric key is obtained
         $this->kex_algorithm = self::array_intersect_first($kex_algorithms, $this->kex_algorithms);
@@ -1547,6 +1656,14 @@ class SSH2
                 $prime = new BigInteger($primeBytes, -256);
                 $g = new BigInteger($gBytes, -256);
 
+                // the server could send a group of any size, ignoring the sizes we asked for. OpenSSH rejects such groups:
+                // https://github.com/openssh/openssh-portable/blob/V_9_9_P1/kexgexc.c#L109-L113
+                $primeBits = $prime->getLength();
+                if ($primeBits < $this->kex_dh_group_size_min || $primeBits > $this->kex_dh_group_size_max) {
+                    $this->disconnect_helper(DisconnectReason::KEY_EXCHANGE_FAILED);
+                    throw new UnexpectedValueException('Diffie-Hellman group size is out of range');
+                }
+
                 $exchange_hash_rfc4419 = $dh_group_sizes_packed . Strings::packSSH2(
                     'ss',
                     $primeBytes,
@@ -1590,6 +1707,12 @@ class SSH2
             $this->signature
         ] = Strings::unpackSSH2('Csss', $response);
 
+        if (isset($this->server_public_host_key) && $server_public_host_key != $this->server_public_host_key) {
+            $this->disconnect_helper(DisconnectReason::HOST_KEY_NOT_VERIFIABLE);
+            throw new UnexpectedValueException('Server public host key changed');
+        }
+        $this->server_public_host_key = $server_public_host_key;
+
         switch ($serverKexReplyMessage) {
             case MessageTypeExtra::KEX_ECDH_REPLY:
                 $this->updateLogHistory('SSH_MSG_KEXDH_REPLY', 'SSH_MSG_KEX_ECDH_REPLY');
@@ -1600,6 +1723,7 @@ class SSH2
 
         $this->server_public_host_key = $server_public_host_key;
         [$public_key_format] = Strings::unpackSSH2('s', $server_public_host_key);
+
         if (strlen($this->signature) < 4) {
             throw new LengthException('The signature needs at least four bytes');
         }
@@ -1607,9 +1731,14 @@ class SSH2
         $this->signature_format = substr($this->signature, 4, $temp['length']);
 
         $keyBytes = DH::computeSecret($ourPrivate, $theirPublicBytes);
-        if (($keyBytes & "\xFF\x80") === "\x00\x00") {
-            $keyBytes = substr($keyBytes, 1);
-        } elseif (($keyBytes[0] & "\x80") === "\x80") {
+        /*
+          "Unnecessary leading bytes with the value 0 or 255 MUST NOT be
+           included.  The value zero MUST be stored as a string with zero
+           bytes of data."
+          -- https://www.rfc-editor.org/info/rfc4251/#section-5 (mpint section)
+        */
+        $keyBytes = ltrim($keyBytes, "\0");
+        if (strlen($keyBytes) && ($keyBytes[0] & "\x80") === "\x80") {
             $keyBytes = "\0$keyBytes";
         }
 
@@ -1630,7 +1759,14 @@ class SSH2
         );
 
         $this->exchange_hash = $kexHash->hash($this->exchange_hash);
-        $this->session_id ??= $this->exchange_hash;
+
+        if ($this->signature_validated) {
+            $this->signature_validated = false;
+            if ($this->getServerPublicHostKey() === null) {
+                $this->disconnect_helper(DisconnectReason::HOST_KEY_NOT_VERIFIABLE);
+                throw new UnexpectedValueException('Server signature re-verification failed');
+            }
+        }
 
         $expected_key_format = match ($server_host_key_algorithm) {
             'rsa-sha2-256', 'rsa-sha2-512' => 'ssh-rsa',
@@ -1640,8 +1776,9 @@ class SSH2
         if ($public_key_format != $expected_key_format || $this->signature_format != $server_host_key_algorithm) {
             switch (true) {
                 case $this->signature_format == $server_host_key_algorithm:
-                case $server_host_key_algorithm != 'rsa-sha2-256' && $server_host_key_algorithm != 'rsa-sha2-512':
-                case $this->signature_format != 'ssh-rsa':
+                case $server_host_key_algorithm !== 'rsa-sha2-256' && $server_host_key_algorithm !== 'rsa-sha2-512':
+                case $this->signature_format !== 'ssh-rsa':
+                case !in_array('ssh-rsa', $server_host_key_algorithms, true):
                     $this->disconnect_helper(DisconnectReason::HOST_KEY_NOT_VERIFIABLE);
                     throw new UnexpectedValueException('Server Host Key Algorithm Mismatch (' . $this->signature_format . ' vs ' . $server_host_key_algorithm . ')');
             }
@@ -1650,6 +1787,9 @@ class SSH2
         $packet = pack('C', MessageType::NEWKEYS);
         $this->send_binary_packet($packet);
         $this->get_binary_packet_or_close(MessageType::NEWKEYS);
+
+        // this is set after SSH_MSG_NEWKEYS so that filter() doesn't skip packets during the initial key exchange
+        $this->session_id ??= $this->exchange_hash;
 
         $this->keyExchangeInProgress = false;
 
@@ -1660,7 +1800,7 @@ class SSH2
         $keyBytes = pack('Na*', strlen($keyBytes), $keyBytes);
 
         $this->encrypt = self::encryption_algorithm_to_crypt_instance($encrypt);
-        if ($this->encrypt) {
+        if ($this->encrypt !== null) {
             if (self::$crypto_engine) {
                 $this->encrypt->setPreferredEngine(self::$crypto_engine);
             }
@@ -1683,7 +1823,7 @@ class SSH2
                     $nonce = $kexHash->hash($keyBytes . $this->exchange_hash . 'A' . $this->session_id);
                     $this->encryptFixedPart = substr($nonce, 0, 4);
                     $this->encryptInvocationCounter = substr($nonce, 4, 8);
-                    // no break
+                // no break
                 case 'chacha20-poly1305@openssh.com':
                     break;
                 default:
@@ -1694,18 +1834,17 @@ class SSH2
             while ($encryptKeyLength > strlen($key)) {
                 $key .= $kexHash->hash($keyBytes . $this->exchange_hash . $key);
             }
-            switch ($encrypt) {
-                case 'chacha20-poly1305@openssh.com':
-                    $encryptKeyLength = 32;
-                    $this->lengthEncrypt = self::encryption_algorithm_to_crypt_instance($encrypt);
-                    $this->lengthEncrypt->setKey(substr($key, 32, 32));
+            if ($encrypt === 'chacha20-poly1305@openssh.com') {
+                $encryptKeyLength = 32;
+                $this->lengthEncrypt = self::encryption_algorithm_to_crypt_instance($encrypt);
+                $this->lengthEncrypt->setKey(substr($key, 32, 32));
             }
             $this->encrypt->setKey(substr($key, 0, $encryptKeyLength));
             $this->encryptName = $encrypt;
         }
 
         $this->decrypt = self::encryption_algorithm_to_crypt_instance($decrypt);
-        if ($this->decrypt) {
+        if ($this->decrypt !== null) {
             if (self::$crypto_engine) {
                 $this->decrypt->setPreferredEngine(self::$crypto_engine);
             }
@@ -1729,7 +1868,7 @@ class SSH2
                     $nonce = $kexHash->hash($keyBytes . $this->exchange_hash . 'B' . $this->session_id);
                     $this->decryptFixedPart = substr($nonce, 0, 4);
                     $this->decryptInvocationCounter = substr($nonce, 4, 8);
-                    // no break
+                // no break
                 case 'chacha20-poly1305@openssh.com':
                     break;
                 default:
@@ -1740,11 +1879,10 @@ class SSH2
             while ($decryptKeyLength > strlen($key)) {
                 $key .= $kexHash->hash($keyBytes . $this->exchange_hash . $key);
             }
-            switch ($decrypt) {
-                case 'chacha20-poly1305@openssh.com':
-                    $decryptKeyLength = 32;
-                    $this->lengthDecrypt = self::encryption_algorithm_to_crypt_instance($decrypt);
-                    $this->lengthDecrypt->setKey(substr($key, 32, 32));
+            if ($decrypt === 'chacha20-poly1305@openssh.com') {
+                $decryptKeyLength = 32;
+                $this->lengthDecrypt = self::encryption_algorithm_to_crypt_instance($decrypt);
+                $this->lengthDecrypt->setKey(substr($key, 32, 32));
             }
             $this->decrypt->setKey(substr($key, 0, $decryptKeyLength));
             $this->decryptName = $decrypt;
@@ -1757,10 +1895,10 @@ class SSH2
            keystream.
 
            -- http://tools.ietf.org/html/rfc4345#section-4 */
-        if ($encrypt == 'arcfour128' || $encrypt == 'arcfour256') {
+        if ($encrypt === 'arcfour128' || $encrypt === 'arcfour256') {
             $this->encrypt->encrypt(str_repeat("\0", 1536));
         }
-        if ($decrypt == 'arcfour128' || $decrypt == 'arcfour256') {
+        if ($decrypt === 'arcfour128' || $decrypt === 'arcfour256') {
             $this->decrypt->decrypt(str_repeat("\0", 1536));
         }
 
@@ -1769,7 +1907,6 @@ class SSH2
         } else {
             $this->hmac_create = new \stdClass();
             $this->hmac_create_name = $mac_algorithm_out;
-            //$mac_algorithm_out = 'none';
             $createKeyLength = 0;
         }
 
@@ -1789,7 +1926,6 @@ class SSH2
         } else {
             $this->hmac_check = new \stdClass();
             $this->hmac_check_name = $mac_algorithm_in;
-            //$mac_algorithm_in = 'none';
             $checkKeyLength = 0;
             $this->hmac_size = 0;
         }
@@ -1811,9 +1947,6 @@ class SSH2
 
     /**
      * Maps an encryption algorithm name to the number of key bytes.
-     *
-     * @param string $algorithm Name of the encryption algorithm
-     * @return int|null Number of bytes as an integer or null for unknown
      */
     private function encryption_algorithm_to_key_size(string $algorithm): int
     {
@@ -1821,6 +1954,7 @@ class SSH2
             return 16;
         }
 
+        // @phpstan-ignore match.unhandled (Negotiated names are constrained by the built-in supported-algorithm lists; keep unsupported values failing.)
         return match ($algorithm) {
             'none'
                 => 0,
@@ -1856,13 +1990,13 @@ class SSH2
 
     /**
      * Maps an encryption algorithm name to an instance of a subclass of
-     * \phpseclib4\Crypt\Common\SymmetricKey.
+     * SymmetricKey.
      */
     private static function encryption_algorithm_to_crypt_instance(string $algorithm): ?SymmetricKey
     {
         return match ($algorithm) {
             '3des-cbc' => new TripleDES('cbc'),
-            '3des-ctr' => new TripleDES('cbc'),
+            '3des-ctr' => new TripleDES('ctr'),
             'aes256-cbc', 'aes192-cbc', 'aes128-cbc' => new Rijndael('cbc'),
             'aes256-ctr', 'aes192-ctr', 'aes128-ctr' => new Rijndael('ctr'),
             'blowfish-cbc' => new Blowfish('cbc'),
@@ -1878,7 +2012,7 @@ class SSH2
 
     /**
      * Maps a hash algorithm name to an instance of a subclass of
-     * \phpseclib4\Crypt\Hash.
+     * Hash.
      *
      * @return array{Hash, int}|null
      */
@@ -1913,10 +2047,9 @@ class SSH2
     }
 
     /**
-     * Login
+     * The $password parameter can be a plaintext password, an RSA|EC|DSA object, an Agent object or an array
      *
-     * The $password parameter can be a plaintext password, a \phpseclib4\Crypt\RSA|EC|DSA object, a \phpseclib4\System\SSH\Agent object or an array
-     *
+     * @param string|PrivateKey|array<string, string>|Agent ...$args
      * @see self::_login()
      */
     public function login(string $username, #[\SensitiveParameter] string|PrivateKey|array|Agent ...$args): bool
@@ -1932,7 +2065,7 @@ class SSH2
         // try logging with 'none' as an authentication method first since that's what
         // PuTTY does
         if (
-            substr($this->server_identifier ?: '', 0, 15) !== 'SSH-2.0-CoreFTP' &&
+            !str_starts_with($this->server_identifier ?: '', 'SSH-2.0-CoreFTP') &&
             $this->auth_methods_to_continue === null
         ) {
             if ($this->sublogin($username)) {
@@ -1948,11 +2081,12 @@ class SSH2
     /**
      * Login Helper
      *
+     * @param string|PrivateKey|array<string, string>|Agent ...$args
      * @see self::_login_helper()
      */
     protected function sublogin(string $username, #[\SensitiveParameter] string|PrivateKey|array|Agent ...$args): bool
     {
-        if (empty($args)) {
+        if ($args === []) {
             return $this->login_helper($username);
         }
 
@@ -1976,15 +2110,18 @@ class SSH2
                         case 'keyboard-interactive':
                             $hasArray = $hasString = false;
                             foreach ($args as $arg) {
+                                // @phpstan-ignore booleanOr.leftAlwaysFalse (FLOW-008: suspected MFA selection defect remains open; preserve behavior pending validation; see FLOW-008-ssh2-mfa-argument-selection.md.)
                                 if ($hasArray || is_array($arg)) {
                                     $hasArray = true;
                                     break;
                                 }
+                                // @phpstan-ignore booleanOr.leftAlwaysFalse (FLOW-008: suspected MFA selection defect remains open; preserve behavior pending validation; see FLOW-008-ssh2-mfa-argument-selection.md.)
                                 if ($hasString || is_string($arg)) {
                                     $hasString = true;
                                     break;
                                 }
                             }
+                            // @phpstan-ignore booleanAnd.rightAlwaysFalse (The loop above stops at the first array or string, so it never sees both, and a string passed before the array is tried first.)
                             if ($hasArray && $hasString) {
                                 foreach ($args as $arg) {
                                     if (is_array($arg)) {
@@ -1993,7 +2130,7 @@ class SSH2
                                     }
                                 }
                             }
-                            // no break
+                        // no break
                         case 'password':
                             foreach ($args as $key => $arg) {
                                 $newargs[] = $arg;
@@ -2019,10 +2156,10 @@ class SSH2
     }
 
     /**
-     * Login Helper
-     *
      * {@internal It might be worthwhile, at some point, to protect against {@link http://tools.ietf.org/html/rfc4251#section-9.3.9 traffic analysis}
      *           by sending dummy SSH_MSG_IGNORE messages.}
+     *
+     * @param string|PrivateKey|array<string, string>|Agent|null $password
      */
     private function login_helper(
         string $username,
@@ -2096,7 +2233,7 @@ class SSH2
                 case MessageType::USERAUTH_FAILURE:
                     [$auth_methods] = Strings::unpackSSH2('L', $response);
                     $this->auth_methods_to_continue = $auth_methods;
-                    // no break
+                // no break
                 default:
                     return false;
             }
@@ -2127,6 +2264,8 @@ class SSH2
             );
         }
 
+        // pad the password to a multiple of 64 bytes so that the size of the packet doesn't give its length away
+        $this->extra_padding = -strlen($password) & 63;
         $this->send_binary_packet($packet, $logged);
 
         $response = $this->get_binary_packet_or_close();
@@ -2137,10 +2276,8 @@ class SSH2
                 $this->updateLogHistory('SSH_MSG_USERAUTH_INFO_REQUEST', 'SSH_MSG_USERAUTH_PASSWD_CHANGEREQ');
 
                 [$message] = Strings::unpackSSH2('s', $response);
-                $this->errors[] = 'SSH_MSG_USERAUTH_PASSWD_CHANGEREQ: ' . $message;
-
                 $this->disconnect_helper(DisconnectReason::AUTH_CANCELLED_BY_USER);
-                return false;
+                throw new ServiceUnavailableException("The server is wanting you to change the password ($message)");
             case MessageType::USERAUTH_FAILURE:
                 // can we use keyboard-interactive authentication?  if not then either the login is bad or the server employees
                 // multi-factor authentication
@@ -2166,6 +2303,8 @@ class SSH2
      * Login via keyboard-interactive authentication
      *
      * See {@link http://tools.ietf.org/html/rfc4256 RFC4256} for details.  This is not a full-featured keyboard-interactive authenticator.
+     *
+     * @param string|array<string, string> $password
      */
     private function keyboard_interactive_login(string $username, #[\SensitiveParameter] string|array $password): bool
     {
@@ -2185,11 +2324,13 @@ class SSH2
 
     /**
      * Handle the keyboard-interactive requests / responses.
+     *
+     * @param string|array<string, string> ...$responses
      */
-    private function keyboard_interactive_process(string|array ...$responses): bool
+    private function keyboard_interactive_process(#[\SensitiveParameter] string|array ...$responses): bool
     {
         if (strlen($this->last_interactive_response)) {
-            $response = $this->last_interactive_response;
+            $orig = $response = $this->last_interactive_response;
         } else {
             $orig = $response = $this->get_binary_packet_or_close();
         }
@@ -2214,17 +2355,15 @@ class SSH2
                 }
                 $responses = array_values($responses);
 
-                if (isset($this->keyboard_requests_responses)) {
-                    for ($i = 0; $i < $num_prompts; $i++) {
-                        [
-                            $prompt, // prompt - ie. "Password: "; must not be empty
-                            // echo
-                        ] = Strings::unpackSSH2('sC', $response);
-                        foreach ($this->keyboard_requests_responses as $key => $value) {
-                            if (substr($prompt, 0, strlen($key)) == $key) {
-                                $responses[] = $value;
-                                break;
-                            }
+                for ($i = 0; $i < $num_prompts; $i++) {
+                    [
+                        $prompt, // prompt - ie. "Password: "; must not be empty
+                        // echo
+                    ] = Strings::unpackSSH2('sC', $response);
+                    foreach ($this->keyboard_requests_responses as $key => $value) {
+                        if (str_starts_with($prompt, $key)) {
+                            $responses[] = $value;
+                            break;
                         }
                     }
                 }
@@ -2236,7 +2375,7 @@ class SSH2
                     $this->updateLogHistory('UNKNOWN (60)', 'SSH_MSG_USERAUTH_INFO_REQUEST');
                 }
 
-                if (!count($responses) && $num_prompts) {
+                if (count($responses) < $num_prompts) {
                     $this->last_interactive_response = $orig;
                     return false;
                 }
@@ -2252,6 +2391,8 @@ class SSH2
                     $logged .= Strings::packSSH2('s', 'dummy-answer');
                 }
 
+                // the responses can include a password, so their length is hidden, too
+                $this->extra_padding = -strlen(implode('', $responses)) & 63;
                 $this->send_binary_packet($packet, $logged);
 
                 $this->updateLogHistory('UNKNOWN (61)', 'SSH_MSG_USERAUTH_INFO_RESPONSE');
@@ -2303,8 +2444,12 @@ class SSH2
     {
         $publickey = $privatekey->getPublicKey();
 
+        // a private key always matches the family of its public key, so the
+        // instanceof checks below establish the concrete family of $privatekey
         if ($publickey instanceof RSA) {
-            $privatekey = $privatekey->withPadding(RSA::SIGNATURE_PKCS1);
+            /** @var RSA\PrivateKey|Identity $rsa */
+            $rsa = $privatekey;
+            $privatekey = $rsa->withPadding(RSA::SIGNATURE_PKCS1);
             $algos = ['rsa-sha2-256', 'rsa-sha2-512', 'ssh-rsa'];
             if (isset($this->preferred['hostkey'])) {
                 $algos = array_intersect($algos, $this->preferred['hostkey']);
@@ -2319,13 +2464,14 @@ class SSH2
                     $hash = 'sha256';
                     $signatureType = 'rsa-sha2-256';
                     break;
-                //case 'ssh-rsa':
                 default:
                     $hash = 'sha1';
                     $signatureType = 'ssh-rsa';
             }
         } elseif ($publickey instanceof EC) {
-            $privatekey = $privatekey->withSignatureFormat('SSH2');
+            /** @var EC\PrivateKey|Identity $ec */
+            $ec = $privatekey;
+            $privatekey = $ec->withSignatureFormat('SSH2');
             $curveName = $privatekey->getCurve();
             switch ($curveName) {
                 case 'Ed25519':
@@ -2348,10 +2494,12 @@ class SSH2
                     if (is_array($curveName)) {
                         throw new UnsupportedCurveException('Specified Curves are not supported by SSH2');
                     }
-                    throw new UnsupportedCurveException('Named Curve of ' . $curveName . ' is not supported by phpseclib4\'s SSH2 implementation');
+                    throw new UnsupportedCurveException('Named Curve of ' . $curveName . " is not supported by phpseclib4's SSH2 implementation");
             }
         } elseif ($publickey instanceof DSA) {
-            $privatekey = $privatekey->withSignatureFormat('SSH2');
+            /** @var DSA\PrivateKey|Identity $dsa */
+            $dsa = $privatekey;
+            $privatekey = $dsa->withSignatureFormat('SSH2');
             $hash = 'sha1';
             $signatureType = 'ssh-dss';
         } else {
@@ -2382,12 +2530,11 @@ class SSH2
         switch ($type) {
             case MessageType::USERAUTH_FAILURE:
                 [$auth_methods] = Strings::unpackSSH2('L', $response);
-                if (in_array('publickey', $auth_methods) && substr($signatureType, 0, 9) == 'rsa-sha2-') {
+                if (in_array('publickey', $auth_methods) && str_starts_with($signatureType, 'rsa-sha2-')) {
                     $this->supported_private_key_algorithms = array_diff($this->supported_private_key_algorithms, ['rsa-sha2-256', 'rsa-sha2-512']);
                     return $this->privatekey_login($username, $privatekey);
                 }
                 $this->auth_methods_to_continue = $auth_methods;
-                $this->errors[] = 'SSH_MSG_USERAUTH_FAILURE';
                 return false;
             case MessageTypeExtra::USERAUTH_PK_OK:
                 // we'll just take it on faith that the public key blob and the public key algorithm name are as
@@ -2419,7 +2566,6 @@ class SSH2
             case MessageType::USERAUTH_SUCCESS:
                 $this->bitmap |= self::MASK_LOGIN;
                 return true;
-            //case MessageType::USERAUTH_FAILURE:
             default:
                 // either the login is bad or the server employs multi-factor authentication
                 [$auth_methods] = Strings::unpackSSH2('L', $response);
@@ -2437,19 +2583,16 @@ class SSH2
     }
 
     /**
-     * Set Timeout
-     *
      * $ssh->exec('ping 127.0.0.1'); on a Linux host will never return and will run indefinitely.  setTimeout() makes it so it'll timeout.
      * Setting $timeout to false or 0 will revert to the default socket timeout.
      */
     public function setTimeout(int $timeout): void
     {
-        $this->timeout = $this->curTimeout = $timeout;
+        $this->timeout = $timeout;
+        $this->curTimeout = $this->timeout ?: false;
     }
 
     /**
-     * Set Keep Alive
-     *
      * Sends an SSH2_MSG_IGNORE message every x seconds, if x is a positive non-zero number.
      */
     public function setKeepAlive(int $interval): void
@@ -2459,8 +2602,6 @@ class SSH2
 
     /**
      * Get the output from stdError
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getStdError(): string
     {
@@ -2469,13 +2610,10 @@ class SSH2
 
     protected function initExec(string $command): void
     {
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ?: false;
         $this->is_timeout = false;
         $this->stdErrorLog = '';
-
-        //if ($this->isPTYOpen()) {
-        //    throw new InvalidStateException('If you want to run multiple exec()\'s you will need to disable (and re-enable if appropriate) a PTY for each one.');
-        //}
+        $this->exit_status = null;
 
         $this->open_channel(self::CHANNEL_EXEC);
 
@@ -2505,7 +2643,7 @@ class SSH2
         }
 
         // sending a pty-req SSH_MSG_CHANNEL_REQUEST message is unnecessary and, in fact, in most cases, slows things
-        // down.  the one place where it might be desirable is if you're doing something like \phpseclib4\Net\SSH2::exec('ping localhost &').
+        // down.  the one place where it might be desirable is if you're doing something like SSH2::exec('ping localhost &').
         // with a pty-req SSH_MSG_CHANNEL_REQUEST, exec() will return immediately and the ping process will then
         // then immediately terminate.  without such a request exec() will loop indefinitely.  the ping process won't end but
         // neither will your script.
@@ -2536,10 +2674,10 @@ class SSH2
     /**
      * Execute Command
      *
-     * If $callback is set to false then \phpseclib4\Net\SSH2::get_channel_packet(self::CHANNEL_EXEC) will need to be called manually.
+     * If $callback is set to false then SSH2::get_channel_packet(self::CHANNEL_EXEC) will need to be called manually.
      * In all likelihood, this is not a feature you want to be taking advantage of (SCP.php uses it)
      *
-     * @psalm-return ($callback is callable ? null : string)
+     * @return ($callback is callable ? null : string)
      */
     public function exec(string $command, ?\Closure $callback = null): ?string
     {
@@ -2556,11 +2694,16 @@ class SSH2
 
         $output = '';
         while (true) {
-            $temp = $this->get_channel_packet(self::CHANNEL_EXEC);
-            if ($temp === true) {
-                return $callback ? null : $output;
+            try {
+                $temp = $this->get_channel_packet(self::CHANNEL_EXEC);
+            } catch (SSHChannelExitSignalException $e) {
+                $e->partialOutput = $output;
+                throw $e;
             }
-            if ($callback) {
+            if ($temp === true) {
+                return $callback !== null ? null : $output;
+            }
+            if ($callback !== null) {
                 if ($callback($temp) === true) {
                     $this->close_channel(self::CHANNEL_EXEC);
                     return null;
@@ -2581,12 +2724,11 @@ class SSH2
 
     /**
      * Opens a channel
-     *
-     * @psalm-suppress InvalidReturnType
      */
     protected function open_channel(int $channel, bool $skip_extended = false): bool
     {
-        if (isset($this->channel_status[$channel])) {
+        // a channel can be opened again once its SSH_MSG_CHANNEL_CLOSE has been sent, without waiting for the server's
+        if (isset($this->channel_status[$channel]) && $this->channel_status[$channel] != MessageType::CHANNEL_CLOSE) {
             throw new InvalidStateException('Please close the channel (' . $channel . ') before trying to open it again');
         }
 
@@ -2617,9 +2759,16 @@ class SSH2
         $this->send_binary_packet($packet);
 
         $this->channel_status[$channel] = MessageType::CHANNEL_OPEN;
+        unset($this->server_channels[$channel]);
 
-        /** @psalm-suppress InvalidReturnStatement */
-        return $this->get_channel_packet($channel, $skip_extended);
+        $response = $this->get_channel_packet($channel, $skip_extended);
+        // get_channel_packet() returns true on timeouts
+        if (!isset($this->server_channels[$channel])) {
+            unset($this->channel_status[$channel]);
+            throw new TimeoutException('Timed out waiting for the server to open the channel');
+        }
+
+        return $response;
     }
 
     /**
@@ -2694,14 +2843,11 @@ class SSH2
      */
     private function get_interactive_channel(): int
     {
-        switch (true) {
-            case $this->is_channel_status_data(self::CHANNEL_SUBSYSTEM):
-                return self::CHANNEL_SUBSYSTEM;
-            case $this->is_channel_status_data(self::CHANNEL_EXEC):
-                return self::CHANNEL_EXEC;
-            default:
-                return self::CHANNEL_SHELL;
-        }
+        return match (true) {
+            $this->is_channel_status_data(self::CHANNEL_SUBSYSTEM) => self::CHANNEL_SUBSYSTEM,
+            $this->is_channel_status_data(self::CHANNEL_EXEC) => self::CHANNEL_EXEC,
+            default => self::CHANNEL_SHELL,
+        };
     }
 
     /**
@@ -2754,6 +2900,7 @@ class SSH2
         }
 
         $this->channel_status[$request_channel] = MessageType::CHANNEL_OPEN;
+        $this->agent_forwarding_active = true;
 
         return true;
     }
@@ -2779,35 +2926,45 @@ class SSH2
             throw new InvalidStateException('Operation disallowed prior to login()');
         }
 
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ?: false;
         $this->is_timeout = false;
 
-        if ($channel === null) {
-            $channel = $this->get_interactive_channel();
-        }
+        $channel ??= $this->get_interactive_channel();
 
         if (!$this->is_channel_status_data($channel) && empty($this->channel_buffers[$channel])) {
-            if ($channel != self::CHANNEL_SHELL) {
+            if ($channel !== self::CHANNEL_SHELL) {
                 throw new InvalidStateException('Data is not available on channel');
             }
             $this->openShell();
         }
 
-        if ($mode == self::READ_NEXT) {
+        if ($mode === self::READ_NEXT) {
             return $this->get_channel_packet($channel);
         }
 
         $match = $expect;
         while (true) {
-            if ($mode == self::READ_REGEX) {
-                preg_match($expect, substr($this->interactiveBuffer, -1024), $matches);
-                $match = $matches[0] ?? '';
+            if ($mode === self::READ_REGEX) {
+                // use the position of the match and not the first occurrence of the matched text. otherwise an anchored
+                // pattern like #Password: $# could return at a "Password: " that appeared earlier in the output
+                $offset = max(0, strlen($this->interactiveBuffer) - 1024);
+                $pos = preg_match($expect, substr($this->interactiveBuffer, $offset), $matches, PREG_OFFSET_CAPTURE) && strlen($matches[0][0]) ?
+                    $offset + $matches[0][1] :
+                    false;
+                $match = $pos !== false ? $matches[0][0] : '';
+            } else {
+                $pos = strlen($match) ? strpos($this->interactiveBuffer, $match) : false;
             }
-            $pos = strlen($match) ? strpos($this->interactiveBuffer, $match) : false;
             if ($pos !== false) {
                 return Strings::shift($this->interactiveBuffer, $pos + strlen($match));
             }
-            $response = $this->get_channel_packet($channel);
+            try {
+                $response = $this->get_channel_packet($channel);
+            } catch (SSHChannelExitSignalException $e) {
+                $e->partialOutput = $this->interactiveBuffer;
+                $this->interactiveBuffer = '';
+                throw $e;
+            }
             if ($response === true) {
                 return Strings::shift($this->interactiveBuffer, strlen($this->interactiveBuffer));
             }
@@ -2829,31 +2986,27 @@ class SSH2
      * @param int|null $channel Channel id returned by self::getInteractiveChannelId()
      * @see SSH2::read()
      */
-    public function write(string $cmd, ?int $channel = null): void
+    public function write(#[\SensitiveParameter] string $cmd, ?int $channel = null): void
     {
         if (!$this->isAuthenticated()) {
             throw new InvalidStateException('Operation disallowed prior to login()');
         }
 
-        if ($channel === null) {
-            $channel = $this->get_interactive_channel();
-        }
+        $channel ??= $this->get_interactive_channel();
 
         if (!$this->is_channel_status_data($channel)) {
-            if ($channel != self::CHANNEL_SHELL) {
+            if ($channel !== self::CHANNEL_SHELL) {
                 throw new UnexpectedValueException('Data is not available on channel');
             }
             $this->openShell();
         }
 
-        $this->curTimeout = $this->timeout;
+        $this->curTimeout = $this->timeout ?: false;
         $this->is_timeout = false;
         $this->send_channel_packet($channel, $cmd);
     }
 
     /**
-     * Start a subsystem.
-     *
      * Right now only one subsystem at a time is supported. To support multiple subsystem's stopSubsystem() could accept
      * a string that contained the name of the subsystem, but at that point, only one subsystem of each type could be opened.
      * To support multiple subsystem's of the same name maybe it'd be best if startSubsystem() generated a new channel id and
@@ -2861,7 +3014,6 @@ class SSH2
      * if there's sufficient demand for such a feature.
      *
      * @see self::stopSubsystem()
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function startSubsystem(string $subsystem): bool
     {
@@ -2894,8 +3046,6 @@ class SSH2
      * Stops a subsystem.
      *
      * @see self::startSubsystem()
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function stopSubsystem(): void
     {
@@ -2919,9 +3069,7 @@ class SSH2
      */
     public function reset(?int $channel = null): void
     {
-        if ($channel === null) {
-            $channel = $this->get_interactive_channel();
-        }
+        $channel ??= $this->get_interactive_channel();
         if ($this->isInteractiveChannelOpen($channel)) {
             $this->close_channel($channel);
         }
@@ -2934,13 +3082,10 @@ class SSH2
      * input, while keeping output and error alive.
      *
      * @param int|null $channel Channel id returned by self::getInteractiveChannelId()
-     * @return void
      */
     public function sendEOF(?int $channel = null): void
     {
-        if ($channel === null) {
-            $channel = $this->get_interactive_channel();
-        }
+        $channel ??= $this->get_interactive_channel();
 
         $excludeStatuses = [MessageType::CHANNEL_EOF, MessageType::CHANNEL_CLOSE];
         if (isset($this->channel_status[$channel]) && !in_array($this->channel_status[$channel], $excludeStatuses)) {
@@ -2949,8 +3094,6 @@ class SSH2
     }
 
     /**
-     * Is timeout?
-     *
      * Did exec() or read() return because they timed out or because they encountered the end?
      */
     public function isTimeout(): bool
@@ -2958,23 +3101,17 @@ class SSH2
         return $this->is_timeout;
     }
 
-    /**
-     * Disconnect
-     */
     public function disconnect(): void
     {
         $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
-        if (isset($this->realtime_log_file) && is_resource($this->realtime_log_file)) {
+        if (is_resource($this->realtime_log_file)) {
             fclose($this->realtime_log_file);
         }
-        unset(self::$connections[$this->getResourceId()]);
+        unset(self::$connections[$this->resourceId]);
     }
 
     /**
      * Destructor.
-     *
-     * Will be called, automatically, if you're supporting just PHP5.  If you're supporting PHP4, you'll need to call
-     * disconnect().
      */
     public function __destruct()
     {
@@ -2990,7 +3127,7 @@ class SSH2
      * 1: phpseclib takes an active approach to see if the connection is still active by sending an SSH_MSG_IGNORE
      *    packet that doesn't require a response
      * 2: phpseclib takes an active approach to see if the connection is still active by sending an SSH_MSG_CHANNEL_OPEN
-     *    packet and imediately trying to close that channel. some routers, in particular, however, will only let you
+     *    packet and immediately trying to close that channel. some routers, in particular, however, will only let you
      *    open one channel, so this approach could yield false positives
      */
     public function isConnected(int $level = 0): bool
@@ -2999,11 +3136,11 @@ class SSH2
             throw new InvalidArgumentException('$level must be 0, 1 or 2');
         }
 
-        if ($level == 0) {
+        if ($level === 0) {
             return ($this->bitmap & self::MASK_CONNECTED) && is_resource($this->fsock) && !feof($this->fsock);
         }
         try {
-            if ($level == 1) {
+            if ($level === 1) {
                 $this->send_binary_packet(pack('CN', MessageType::IGNORE, 0));
             } else {
                 $this->open_channel(self::CHANNEL_KEEP_ALIVE);
@@ -3068,7 +3205,7 @@ class SSH2
     public function ping(): bool
     {
         if (!$this->isAuthenticated()) {
-            if (!empty($this->auth)) {
+            if ($this->auth !== []) {
                 return $this->reconnect();
             }
             return false;
@@ -3086,16 +3223,22 @@ class SSH2
 
     /**
      * In situ reconnect method
-     *
-     * @return boolean
      */
     private function reconnect(): bool
     {
         $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
+        $old_server_public_host_key = $this->server_public_host_key;
+
         $this->connect();
+        if ($old_server_public_host_key != $this->server_public_host_key) {
+            $this->disconnect_helper(DisconnectReason::HOST_KEY_NOT_VERIFIABLE);
+            throw new UnexpectedValueException('Server public host key changed');
+        }
+
         foreach ($this->auth as $auth) {
             $result = $this->login(...$auth);
         }
+        // @phpstan-ignore variable.undefined (Reachable reconnect paths have recorded authentication attempts, so this loop assigns $result.)
         return $result;
     }
 
@@ -3120,6 +3263,8 @@ class SSH2
         $this->channel_id_last_interactive = 0;
         $this->channel_buffers = [];
         $this->channel_buffers_write = [];
+        $this->exit_signal_exceptions = [];
+        $this->agent_forwarding_active = false;
     }
 
     /**
@@ -3129,14 +3274,14 @@ class SSH2
     {
         $sec = (int) ini_get('default_socket_timeout');
         $usec = 0;
-        if ($this->curTimeout > 0) {
+        if ($this->curTimeout !== false) {
             $sec = (int) floor($this->curTimeout);
             $usec = (int) (1000000 * ($this->curTimeout - $sec));
         }
         if ($this->keepAlive > 0) {
-            $elapsed = microtime(true) - $this->last_packet;
+            $elapsed = (hrtime(true) - $this->last_packet) / 1e9;
             $timeout = max($this->keepAlive - $elapsed, 0);
-            if (!$this->curTimeout || $timeout < $this->curTimeout) {
+            if ($this->curTimeout === false || $timeout < $this->curTimeout) {
                 $sec = (int) floor($timeout);
                 $usec = (int) (1000000 * ($timeout - $sec));
             }
@@ -3153,18 +3298,50 @@ class SSH2
             $packet = $this->get_binary_packet();
             if (count($message_types) > 0 && !in_array(ord($packet[0]), $message_types)) {
                 $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
-                throw new UnexpectedSSHMessageException('Bad message type. Expected: #'
-                    . implode(', #', $message_types) . '. Got: #' . ord($packet[0]));
+                foreach ($message_types as &$type) {
+                    try {
+                        $type = 'SSH_MSG_' . MessageType::getConstantNameByValue($type);
+                    } catch (InvalidArgumentException) {
+                        $type = "# $type";
+                    }
+                }
+                unset($type);
+                $type = ord($packet[0]);
+                try {
+                    $type = 'SSH_MSG_' . MessageType::getConstantNameByValue($type);
+                } catch (InvalidArgumentException) {
+                    $type = "# $type";
+                }
+                throw new UnexpectedSSHMessageException('Bad message type. Expected: '
+                    . implode(', ', $message_types) . ". Got: $type");
             }
             return $packet;
-        } catch (TimeoutException) {
+        } catch (TimeoutException $e) {
             $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
-            throw new TimeoutException('Connection closed due to timeout');
+            throw new TimeoutException('Connection closed due to timeout', previous: $e);
         }
     }
 
     /**
      * Gets Binary Packets
+     *
+     * Messages that are handled by filter() (eg. SSH_MSG_IGNORE) are skipped and the next packet is read in their place.
+     * That's done in a loop, instead of by having filter() call get_binary_packet() again, so that a server can't use a flood of
+     * them to make the call stack, and the memory it uses, grow until PHP runs out.
+     *
+     * @see self::read_binary_packet()
+     */
+    private function get_binary_packet(): string
+    {
+        do {
+            $payload = $this->filter($this->read_binary_packet());
+        } while ($payload === null);
+
+        return $payload;
+    }
+
+    /**
+     * Reads a Binary Packet
      *
      * See '6. Binary Packet Protocol' of rfc4253 for more info.
      *
@@ -3172,13 +3349,13 @@ class SSH2
      * @throws TimeoutException If user requested timeout was reached while waiting for next packet
      * @throws ConnectionClosedException If an error has occurred preventing read of the next packet
      */
-    private function get_binary_packet(): string
+    private function read_binary_packet(): string
     {
         if (!is_resource($this->fsock)) {
             throw new InvalidArgumentException('fsock is not a resource.');
         }
         if (!$this->keyExchangeInProgress && count($this->kex_buffer)) {
-            return $this->filter(array_shift($this->kex_buffer));
+            return array_shift($this->kex_buffer);
         }
         if ($this->binary_packet_buffer == null) {
             // buffer the packet to permit continued reads across timeouts
@@ -3188,7 +3365,7 @@ class SSH2
                 'plain' => '', // the packet in plain text, excluding packet_length header
                 'packet_length' => null, // the packet_length value pulled from the payload
                 'size' => $this->decrypt_block_size, // the total size of this packet to be read from the socket
-                                                     // initialize to read single block until packet_length is available
+                // initialize to read single block until packet_length is available
             ];
         }
         $packet = $this->binary_packet_buffer;
@@ -3197,7 +3374,7 @@ class SSH2
                 $this->disconnect_helper(DisconnectReason::CONNECTION_LOST);
                 throw new ConnectionClosedException('Connection closed by server');
             }
-            if ($this->curTimeout < 0) {
+            if ($this->curTimeout !== false && $this->curTimeout <= 0) {
                 $this->is_timeout = true;
                 throw new TimeoutException('Timed out waiting for server');
             }
@@ -3205,11 +3382,18 @@ class SSH2
 
             [$sec, $usec] = $this->get_stream_timeout();
             stream_set_timeout($this->fsock, $sec, $usec);
-            $start = microtime(true);
-            $raw = stream_get_contents($this->fsock, $packet->size - strlen($packet->raw));
-            $elapsed = microtime(true) - $start;
+            $start = hrtime(true);
+            $length = $packet->size - strlen($packet->raw);
+            // stream_get_contents() waits for the whole packet, so long as the server keeps sending something. until the
+            // initial key exchange is done fread(), which returns what's been received thus far, is used so that the
+            // timeout applies to the packet as a whole. without this a server could send a packet one byte at a time and
+            // keep the client waiting for hours. fread() can return false when it times out, hence the cast
+            $raw = $this->bitmap & self::MASK_CONNECTED ?
+                stream_get_contents($this->fsock, $length) :
+                (string) fread($this->fsock, $length);
+            $elapsed = (hrtime(true) - $start) / 1e9;
             $packet->read_time += $elapsed;
-            if ($this->curTimeout > 0) {
+            if ($this->curTimeout !== false) {
                 $this->curTimeout -= $elapsed;
             }
             if ($raw === false) {
@@ -3235,7 +3419,7 @@ class SSH2
             $hmac = Strings::pop($raw, $this->hmac_size);
         }
         $packet_length_header_size = 4;
-        if ($this->decrypt) {
+        if ($this->decrypt !== null) {
             switch ($this->decryptName) {
                 case 'aes128-gcm@openssh.com':
                 case 'aes256-gcm@openssh.com':
@@ -3249,7 +3433,7 @@ class SSH2
                     $packet->plain = $this->decrypt->decrypt($raw);
                     break;
                 case 'chacha20-poly1305@openssh.com':
-                    // This should be impossible, but we are checking anyway to narrow the type for Psalm.
+                    // This should be impossible, but we are checking anyway to narrow the type.
                     if (!($this->decrypt instanceof ChaCha20)) {
                         throw new InvalidStateException('$this->decrypt is not a ' . ChaCha20::class);
                     }
@@ -3270,7 +3454,7 @@ class SSH2
                     if (!$this->hmac_check instanceof Hash || !$this->hmac_check_etm) {
                         // first block was already decrypted for contained packet_length header
                         Strings::shift($raw, $this->decrypt_block_size);
-                        if (strlen($raw) > 0) {
+                        if ($raw !== '') {
                             $packet->plain .= $this->decrypt->decrypt($raw);
                         }
                     } else {
@@ -3287,7 +3471,7 @@ class SSH2
             $reconstructed = !$this->hmac_check_etm ?
                 pack('Na*', $packet->packet_length, $packet->plain) :
                 substr($packet->raw, 0, -$this->hmac_size);
-            if (($this->hmac_check->getHash() & "\xFF\xFF\xFF\xFF") == 'umac') {
+            if (($this->hmac_check->getHash() & "\xFF\xFF\xFF\xFF") === 'umac') {
                 $this->hmac_check->setNonce("\0\0\0\0" . pack('N', $this->get_seq_no));
                 if (!hash_equals($hmac, $this->hmac_check->hash($reconstructed))) {
                     $this->disconnect_helper(DisconnectReason::MAC_ERROR);
@@ -3321,61 +3505,67 @@ class SSH2
                 if (!$this->isAuthenticated()) {
                     break;
                 }
-                // no break
+            // no break
             case self::NET_SSH2_COMPRESSION_ZLIB:
                 if ($this->regenerate_decompression_context) {
                     $this->regenerate_decompression_context = false;
 
                     $cmf = ord($payload[0]);
                     $cm = $cmf & 0x0F;
-                    if ($cm != 8) { // deflate
+                    if ($cm !== 8) { // deflate
                         throw new UnsupportedAlgorithmException("Only CM = 8 ('deflate') is supported ($cm)");
                     }
                     $cinfo = ($cmf & 0xF0) >> 4;
                     if ($cinfo > 7) {
                         throw new UnexpectedValueException("CINFO above 7 is not allowed ($cinfo)");
                     }
-                    //$windowSize = 1 << ($cinfo + 8);
 
                     $flg = ord($payload[1]);
-                    //$fcheck = $flg & 0x0F;
 
                     if ((($cmf << 8) | $flg) % 31) {
                         throw new UnexpectedValueException('fcheck failed');
                     }
-                    //$fdict = boolval($flg & 0x20);
-                    //$flevel = ($flg & 0xC0) >> 6;
 
                     $this->decompress_context = inflate_init(ZLIB_ENCODING_RAW, ['window' => $cinfo + 8]);
                     $payload = substr($payload, 2);
                 }
-                if ($this->decompress_context) {
-                    $payload = inflate_add($this->decompress_context, $payload, ZLIB_PARTIAL_FLUSH);
+                // quoting <https://www.rfc-editor.org/rfc/rfc4253#section-6.1>, "all implementations MUST be able to
+                // process packets with an uncompressed payload length of 32768 bytes or less". 0x9000 is used as the
+                // limit, just as it is for the packet length
+                try {
+                    $decompressed = Strings::inflate($this->decompress_context, $payload, 0x9000);
+                } catch (ResourceLimitException $e) {
+                    $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
+                    throw new ResourceLimitException('Decompressed packet is too large', 0, $e);
                 }
+                if ($decompressed === null) {
+                    $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
+                    throw new UnexpectedValueException('Unable to decompress packet');
+                }
+                $payload = $decompressed;
         }
 
         $this->get_seq_no++;
 
         if (defined('NET_SSH2_LOGGING')) {
-            $current = microtime(true);
-            /** @psalm-suppress InvalidArrayAccess */
+            $current = hrtime(true);
             $message_number = sprintf(
                 '<- %s (since last: %s, network: %ss)',
                 ($constantName = MessageType::findConstantNameByValue($value = ord($payload[0])))
                     ? "SSH_MSG_$constantName"
                     : "UNKNOWN ($value)",
-                round($current - $this->last_packet, 4),
+                round(($current - $this->last_packet) / 1e9, 4),
                 round($packet->read_time, 4)
             );
             $this->append_log($message_number, $payload);
         }
-        $this->last_packet = microtime(true);
+        $this->last_packet = hrtime(true);
 
         if ($this->bytesTransferredSinceLastKEX > $this->doKeyReexchangeAfterXBytes) {
             $this->key_exchange();
         }
 
-        return $this->filter($payload);
+        return $payload;
     }
 
     /**
@@ -3389,7 +3579,7 @@ class SSH2
             return;
         }
         $added_validation_length = 0; // indicates when the packet length header is included when validating packet length against block size
-        if ($this->decrypt) {
+        if ($this->decrypt !== null) {
             switch ($this->decryptName) {
                 case 'aes128-gcm@openssh.com':
                 case 'aes256-gcm@openssh.com':
@@ -3427,7 +3617,7 @@ class SSH2
         // PuTTY uses 0x9000 as the actual max packet size and so to shall we
         if (
             $packet_length <= 0 || $packet_length > 0x9000
-            || ($packet_length + $added_validation_length) % $this->decrypt_block_size != 0
+            || ($packet_length + $added_validation_length) % $this->decrypt_block_size !== 0
         ) {
             $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
             throw new InvalidPacketLengthException('Invalid packet length');
@@ -3439,21 +3629,18 @@ class SSH2
     }
 
     /**
-     * Handle Disconnect
-     *
-     * Because some binary packets need to be ignored...
-     *
      * @see self::filter()
      * @see self::key_exchange()
      */
-    private function handleDisconnect($payload): void
+    private function handleDisconnect(string $payload): void
     {
         Strings::shift($payload, 1);
         [$reason_code, $message] = Strings::unpackSSH2('Ns', $payload);
-
-        $this->errors[] = 'SSH_MSG_DISCONNECT: ' .
+        $this->append_debug_message(
+            'DISCONNECT: ' .
             DisconnectReason::findConstantNameByValue($reason_code) .
-            "\r\n$message";
+            "\r\n$message"
+        );
         $this->disconnect_helper(DisconnectReason::CONNECTION_LOST);
         throw new ConnectionClosedException('Connection closed by server');
     }
@@ -3463,38 +3650,41 @@ class SSH2
      *
      * Because some binary packets need to be ignored...
      *
+     * Returns the payload as a string if it's one the caller needs to handle. null is returned if the packet was dealt
+     * with here (eg. SSH_MSG_IGNORE or a key re-exchange started by the server) and the next packet should be read in
+     * its place.
+     *
      * @see self::_get_binary_packet()
      */
-    private function filter(string $payload): string
+    private function filter(string $payload): ?string
     {
-        if (ord($payload[0]) == MessageType::DISCONNECT) {
+        if (ord($payload[0]) === MessageType::DISCONNECT) {
             $this->handleDisconnect($payload);
         }
 
-        if (!isset($this->session_id) && $this->keyExchangeInProgress) {
+        // the connection isn't considered to be established until the initial key exchange is done
+        if ($this->keyExchangeInProgress && ($this->session_id === null || !($this->bitmap & self::MASK_CONNECTED))) {
             return $payload;
         }
 
         switch (ord($payload[0])) {
             case MessageType::IGNORE:
-                $payload = $this->get_binary_packet();
-                break;
+                return null;
             case MessageType::DEBUG:
                 Strings::shift($payload, 2); // second byte is "always_display"
                 [$message] = Strings::unpackSSH2('s', $payload);
-                $this->errors[] = "SSH_MSG_DEBUG: $message";
-                $payload = $this->get_binary_packet();
-                break;
+                $this->append_debug_message("DEBUG: $message");
+                return null;
             case MessageType::UNIMPLEMENTED:
                 break;
             case MessageType::KEXINIT:
                 // this is here for server key re-exchanges after the initial key exchange
-                if (!$this->keyExchangeInProgress && isset($this->session_id)) {
+                if (!$this->keyExchangeInProgress && $this->session_id !== null) {
                     if (!$this->key_exchange($payload)) {
                         $this->disconnect_helper(DisconnectReason::KEY_EXCHANGE_FAILED);
                         throw new ConnectionClosedException('Key exchange failed');
                     }
-                    $payload = $this->get_binary_packet();
+                    return null;
                 }
                 break;
             case MessageType::EXT_INFO:
@@ -3506,7 +3696,7 @@ class SSH2
                         $this->supported_private_key_algorithms = explode(',', $extension_value);
                     }
                 }
-                $payload = $this->get_binary_packet();
+                return null;
         }
 
         /*
@@ -3530,45 +3720,44 @@ class SSH2
         }
 
         // see http://tools.ietf.org/html/rfc4252#section-5.4; only called when the encryption has been activated and when we haven't already logged in
-        if (($this->bitmap & self::MASK_CONNECTED) && !$this->isAuthenticated() && ord($payload[0]) == MessageType::USERAUTH_BANNER) {
+        if (($this->bitmap & self::MASK_CONNECTED) && !$this->isAuthenticated() && ord($payload[0]) === MessageType::USERAUTH_BANNER) {
             Strings::shift($payload, 1);
             [$this->banner_message] = Strings::unpackSSH2('s', $payload);
-            $payload = $this->get_binary_packet();
+            return null;
         }
 
         // only called when we've already logged in
         if (($this->bitmap & self::MASK_CONNECTED) && $this->isAuthenticated()) {
             switch (ord($payload[0])) {
                 case MessageType::CHANNEL_REQUEST:
-                    if (strlen($payload) == 31) {
+                    if (strlen($payload) === 31) {
                         [
                             'channel' => $channel,
                             'length' => $length
                         ] = unpack('cpacket_type/Nchannel/Nlength', $payload);
-                        if (substr($payload, 9, $length) == 'keepalive@openssh.com' && isset($this->server_channels[$channel])) {
+                        if (substr($payload, 9, $length) === 'keepalive@openssh.com' && isset($this->server_channels[$channel])) {
                             if (ord(substr($payload, 9 + $length))) { // want reply
                                 $this->send_binary_packet(pack('CN', MessageType::CHANNEL_SUCCESS, $this->server_channels[$channel]));
                             }
-                            $payload = $this->get_binary_packet();
+                            return null;
                         }
                     }
                     break;
                 case MessageType::GLOBAL_REQUEST: // see http://tools.ietf.org/html/rfc4254#section-4
                     Strings::shift($payload, 1);
                     [$request_name, $want_reply] = Strings::unpackSSH2('sb', $payload);
-                    $this->errors[] = "SSH_MSG_GLOBAL_REQUEST: $request_name";
+                    $this->append_debug_message("GLOBAL_REQUEST ($request_name) made by the server and REQUEST_FAILURE sent in response");
                     if ($want_reply) {
                         $this->send_binary_packet(pack('C', MessageType::REQUEST_FAILURE));
                     }
-                    $payload = $this->get_binary_packet();
-                    break;
+                    return null;
                 case MessageType::CHANNEL_OPEN: // see http://tools.ietf.org/html/rfc4254#section-5.1
                     Strings::shift($payload, 1);
                     [$data, $server_channel] = Strings::unpackSSH2('sN', $payload);
                     switch ($data) {
                         case 'auth-agent':
                         case 'auth-agent@openssh.com':
-                            if (isset($this->agent)) {
+                            if (isset($this->agent) && $this->agent_forwarding_active) {
                                 $new_channel = self::CHANNEL_AGENT_FORWARD;
 
                                 [
@@ -3594,8 +3783,9 @@ class SSH2
                                 $this->server_channels[$new_channel] = $server_channel;
                                 $this->channel_status[$new_channel] = MessageType::CHANNEL_OPEN_CONFIRMATION;
                                 $this->send_binary_packet($packet);
+                                break;
                             }
-                            break;
+                            // no break
                         default:
                             $packet = Strings::packSSH2(
                                 'CN2ss',
@@ -3609,7 +3799,7 @@ class SSH2
                             $this->send_binary_packet($packet);
                     }
 
-                    $payload = $this->get_binary_packet();
+                    return null;
             }
         }
 
@@ -3617,8 +3807,6 @@ class SSH2
     }
 
     /**
-     * Enable Quiet Mode
-     *
      * Suppress stderr from output
      */
     public function enableQuietMode(): void
@@ -3627,8 +3815,6 @@ class SSH2
     }
 
     /**
-     * Disable Quiet Mode
-     *
      * Show stderr in output
      */
     public function disableQuietMode(): void
@@ -3717,25 +3903,34 @@ class SSH2
             }
         }
 
+        if (isset($this->exit_signal_exceptions[$client_channel])) {
+            $e = $this->exit_signal_exceptions[$client_channel];
+            unset($this->exit_signal_exceptions[$client_channel]);
+            throw $e;
+        }
+
         while (true) {
+            unset($channel);
             try {
                 $response = $this->get_binary_packet();
             } catch (TimeoutException) {
                 return true;
             }
-            [$type] = Strings::unpackSSH2('C', $response);
-            if (strlen($response) >= 4) {
-                [$channel] = Strings::unpackSSH2('N', $response);
+            [$type, $channel] = Strings::unpackSSH2('CN', $response);
+            // the server shouldn't be sending packets for channels that haven't been opened
+            if ($type != MessageType::CHANNEL_OPEN && !isset($this->channel_status[$channel])) {
+                $this->disconnect_helper(DisconnectReason::PROTOCOL_ERROR);
+                throw new UnexpectedSSHMessageException("Received a packet for a channel that isn't open ($channel)");
             }
 
             // will not be setup yet on incoming channel open request
-            if (isset($channel) && isset($this->channel_status[$channel]) && isset($this->window_size_server_to_client[$channel])) {
+            if (isset($this->channel_status[$channel]) && isset($this->window_size_server_to_client[$channel])) {
                 $this->window_size_server_to_client[$channel] -= strlen($response);
 
                 // resize the window, if appropriate
                 if ($this->window_size_server_to_client[$channel] < 0) {
-                // PuTTY does something more analogous to the following:
-                //if ($this->window_size_server_to_client[$channel] < 0x3FFFFFFF) {
+                    // PuTTY does something more analogous to the following:
+                    //if ($this->window_size_server_to_client[$channel] < 0x3FFFFFFF) {
                     $packet = pack('CNN', MessageType::CHANNEL_WINDOW_ADJUST, $this->server_channels[$channel], $this->window_resize);
                     $this->send_binary_packet($packet);
                     $this->window_size_server_to_client[$channel] += $this->window_resize;
@@ -3751,14 +3946,9 @@ class SSH2
 
                         continue 2;
                     case MessageType::CHANNEL_EXTENDED_DATA:
-                        /*
-                        if ($client_channel == self::CHANNEL_EXEC) {
-                            $this->send_channel_packet($client_channel, chr(0));
-                        }
-                        */
                         // currently, there's only one possible value for $data_type_code: NET_SSH2_EXTENDED_DATA_STDERR
                         [$data_type_code, $data] = Strings::unpackSSH2('Ns', $response);
-                        unset($data_type_code); // suppress psalm error
+                        unset($data_type_code); // suppress static analysis error
 
                         $this->stdErrorLog .= $data;
                         if ($skip_extended || $this->quiet_mode) {
@@ -3780,21 +3970,24 @@ class SSH2
                                 [
                                     , // FALSE
                                     $signal_name,
-                                    , // core dumped
+                                    $core_dumped,
                                     $error_message
                                 ] = Strings::unpackSSH2('bsbs', $response);
-
-                                $this->errors[] = "SSH_MSG_CHANNEL_REQUEST (exit-signal): $signal_name";
-                                if (strlen($error_message)) {
-                                    $this->errors[count($this->errors) - 1] .= "\r\n$error_message";
-                                }
-                                if (isset($this->channel_status[$channel]) && $this->channel_status[$channel] != MessageType::CHANNEL_CLOSE) {
-                                    if ($this->channel_status[$channel] != MessageType::CHANNEL_EOF) {
+                                $e = new SSHChannelExitSignalException($signal_name, $core_dumped, $error_message);
+                                $oldStatus = $this->channel_status[$channel];
+                                if ($oldStatus != MessageType::CHANNEL_CLOSE) {
+                                    if ($oldStatus != MessageType::CHANNEL_EOF) {
                                         $this->send_binary_packet(pack('CN', MessageType::CHANNEL_EOF, $this->server_channels[$channel]));
                                     }
                                     $this->send_binary_packet(pack('CN', MessageType::CHANNEL_CLOSE, $this->server_channels[$channel]));
 
                                     $this->channel_status[$channel] = MessageType::CHANNEL_CLOSE;
+                                }
+                                if ($oldStatus != MessageType::CHANNEL_CLOSE) {
+                                    if ($client_channel == $channel) {
+                                        throw $e;
+                                    }
+                                    $this->exit_signal_exceptions[$channel] = $e;
                                 }
                                 continue 3;
                             case 'exit-status':
@@ -3844,8 +4037,6 @@ class SSH2
                                 }
                                 return $this->get_channel_packet($client_channel, $skip_extended);
                         }
-                        /** @psalm-suppress UnevaluatedCode */
-                        break;
                     case MessageType::CHANNEL_REQUEST:
                         switch ($type) {
                             case MessageType::CHANNEL_SUCCESS:
@@ -3860,10 +4051,13 @@ class SSH2
                                 $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
                                 throw new ConnectionClosedException('Unable to fulfill channel request');
                         }
-                        // no break
+                    // no break
                     case MessageType::CHANNEL_CLOSE:
-                        if ($client_channel == $channel && $type == MessageType::CHANNEL_CLOSE) {
-                            return true;
+                        if ($type == MessageType::CHANNEL_CLOSE) {
+                            unset($this->channel_status[$channel]);
+                            if ($client_channel == $channel) {
+                                return true;
+                            }
                         }
                         return $this->get_channel_packet($client_channel, $skip_extended);
                 }
@@ -3912,11 +4106,15 @@ class SSH2
                     if ($client_channel == $channel) {
                         return true;
                     }
-                    // no break
+                // no break
                 case MessageType::CHANNEL_EOF:
                     break;
                 default:
                     $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
+                    try {
+                        $type = 'SSH_MSG_' . MessageType::getConstantNameByValue($type);
+                    } catch (InvalidArgumentException) {
+                    }
                     throw new UnexpectedSSHMessageException("Error reading channel data ($type)");
             }
         }
@@ -3938,16 +4136,14 @@ class SSH2
             throw new ConnectionClosedException('Connection closed prematurely');
         }
 
-        if (!isset($logged)) {
-            $logged = $data;
-        }
+        $logged ??= $data;
 
         switch ($this->compress) {
             case self::NET_SSH2_COMPRESSION_ZLIB_AT_OPENSSH:
                 if (!$this->isAuthenticated()) {
                     break;
                 }
-                // no break
+            // no break
             case self::NET_SSH2_COMPRESSION_ZLIB:
                 if (!$this->regenerate_compression_context) {
                     $header = '';
@@ -3956,14 +4152,13 @@ class SSH2
                     $this->compress_context = deflate_init(ZLIB_ENCODING_RAW, ['window' => 15]);
                     $header = "\x78\x9C";
                 }
-                if ($this->compress_context) {
-                    $data = $header . deflate_add($this->compress_context, $data, ZLIB_PARTIAL_FLUSH);
-                }
+                $data = $header . deflate_add($this->compress_context, $data, ZLIB_PARTIAL_FLUSH);
         }
 
         // 4 (packet length) + 1 (padding length) + 4 (minimal padding amount) == 9
-        $packet_length = strlen($data) + 9;
-        if ($this->encrypt && $this->encrypt->usesNonce()) {
+        $packet_length = strlen($data) + 9 + $this->extra_padding;
+        $this->extra_padding = 0;
+        if ($this->encrypt !== null && $this->encrypt->usesNonce()) {
             $packet_length -= 4;
         }
         // round up to the nearest $this->encrypt_block_size
@@ -3971,16 +4166,12 @@ class SSH2
         // subtracting strlen($data) is obvious - subtracting 5 is necessary because of packet_length and padding_length
         $padding_length = $packet_length - strlen($data) - 5;
         switch (true) {
-            case $this->encrypt && $this->encrypt->usesNonce():
+            case $this->encrypt !== null && $this->encrypt->usesNonce():
             case $this->hmac_create instanceof Hash && $this->hmac_create_etm:
                 $padding_length += 4;
                 $packet_length += 4;
         }
 
-        // SSH binary packet padding is always 4-255 bytes; the block-rounding above
-        // guarantees $padding_length >= 4. Psalm can't track that through the modular
-        // arithmetic, so it sees int<min,max>.
-        /** @psalm-suppress InvalidArgument */
         $padding = random_bytes($padding_length);
 
         // we subtract 4 from packet_length because the packet_length field isn't supposed to include itself
@@ -3988,7 +4179,7 @@ class SSH2
 
         $hmac = '';
         if ($this->hmac_create instanceof Hash && !$this->hmac_create_etm) {
-            if (($this->hmac_create->getHash() & "\xFF\xFF\xFF\xFF") == 'umac') {
+            if (($this->hmac_create->getHash() & "\xFF\xFF\xFF\xFF") === 'umac') {
                 $this->hmac_create->setNonce("\0\0\0\0" . pack('N', $this->send_seq_no));
                 $hmac = $this->hmac_create->hash($packet);
             } else {
@@ -3996,7 +4187,7 @@ class SSH2
             }
         }
 
-        if ($this->encrypt) {
+        if ($this->encrypt !== null) {
             switch ($this->encryptName) {
                 case 'aes128-gcm@openssh.com':
                 case 'aes256-gcm@openssh.com':
@@ -4009,7 +4200,7 @@ class SSH2
                     $packet = $temp . $this->encrypt->encrypt(substr($packet, 4));
                     break;
                 case 'chacha20-poly1305@openssh.com':
-                    // This should be impossible, but we are checking anyway to narrow the type for Psalm.
+                    // This should be impossible, but we are checking anyway to narrow the type.
                     if (!($this->encrypt instanceof ChaCha20)) {
                         throw new InvalidStateException('$this->encrypt is not an instance of ' . ChaCha20::class);
                     }
@@ -4040,7 +4231,7 @@ class SSH2
         }
 
         if ($this->hmac_create instanceof Hash && $this->hmac_create_etm) {
-            if (($this->hmac_create->getHash() & "\xFF\xFF\xFF\xFF") == 'umac') {
+            if (($this->hmac_create->getHash() & "\xFF\xFF\xFF\xFF") === 'umac') {
                 $this->hmac_create->setNonce("\0\0\0\0" . pack('N', $this->send_seq_no));
                 $hmac = $this->hmac_create->hash($packet);
             } else {
@@ -4050,29 +4241,29 @@ class SSH2
 
         $this->send_seq_no++;
 
-        $packet .= $this->encrypt && $this->encrypt->usesNonce() ? $this->encrypt->getTag() : $hmac;
+        $packet .= $this->encrypt !== null && $this->encrypt->usesNonce() ? $this->encrypt->getTag() : $hmac;
 
         if (!$this->keyExchangeInProgress) {
             $this->bytesTransferredSinceLastKEX += strlen($packet);
         }
 
-        $start = microtime(true);
+        $start = hrtime(true);
         $sent = @fwrite($this->fsock, $packet);
-        $stop = microtime(true);
+        $stop = hrtime(true);
 
         if (defined('NET_SSH2_LOGGING')) {
-            $current = microtime(true);
+            $current = hrtime(true);
             $message_number = sprintf(
                 '-> %s (since last: %s, network: %ss)',
-                ($constantName = MessageType::findConstantNameByValue($value = ord($logged[0]), false))
+                ($constantName = MessageType::findConstantNameByValue($value = ord($logged[0])))
                     ? "SSH_MSG_$constantName"
                     : "UNKNOWN ($value)",
-                round($current - $this->last_packet, 4),
-                round($stop - $start, 4)
+                round(($current - $this->last_packet) / 1e9, 4),
+                round(($stop - $start) / 1e9, 4)
             );
             $this->append_log($message_number, $logged);
         }
-        $this->last_packet = microtime(true);
+        $this->last_packet = hrtime(true);
 
         if (strlen($packet) != $sent) {
             $this->disconnect_helper(DisconnectReason::BY_APPLICATION);
@@ -4093,7 +4284,7 @@ class SSH2
     private function send_keep_alive(): void
     {
         if ($this->bitmap & self::MASK_CONNECTED) {
-            $elapsed = microtime(true) - $this->last_packet;
+            $elapsed = (hrtime(true) - $this->last_packet) / 1e9;
             if ($this->keepAlive > 0 && $elapsed >= $this->keepAlive) {
                 $this->send_binary_packet(pack('CN', MessageType::IGNORE, 0));
             }
@@ -4126,12 +4317,14 @@ class SSH2
     /**
      * Logs data packet helper
      *
-     * @param resource &$realtime_log_file
+     * @param list<string> $message_number_log
+     * @param list<string> $message_log
+     * @param resource|false|closed-resource|null &$realtime_log_file
      */
     protected function append_log_helper(int $constant, string $message_number, string $message, array &$message_number_log, array &$message_log, ?int &$log_size, mixed &$realtime_log_file, ?bool &$realtime_log_wrap, ?int &$realtime_log_size): void
     {
         // remove the byte identifying the message type from all but the first two messages (ie. the identification strings)
-        if (!in_array(substr($message_number, 0, 4), ['<- (', '-> (']) && strlen($message_number) > 2 && substr($message_number, 3, 8) != 'SSH_FXP_') {
+        if (!in_array(substr($message_number, 0, 4), ['<- (', '-> ('], true) && strlen($message_number) > 2 && substr($message_number, 3, 8) !== 'SSH_FXP_') {
             Strings::shift($message);
         }
 
@@ -4141,9 +4334,8 @@ class SSH2
                 $message_number_log[] = $message_number;
                 break;
             case self::LOG_SIMPLE_REALTIME:
-            //case self::LOG_REALTIME_SIMPLE:
                 echo $message_number;
-                echo PHP_SAPI == 'cli' ? "\r\n" : '<br>';
+                echo PHP_SAPI === 'cli' ? "\r\n" : '<br>';
                 @flush();
                 @ob_flush();
                 break;
@@ -4261,11 +4453,26 @@ class SSH2
     /**
      * Closes and flushes a channel
      *
-     * \phpseclib4\Net\SSH2 doesn't properly close most channels.  For exec() channels are normally closed by the server
+     * SSH2 doesn't properly close most channels.  For exec() channels are normally closed by the server
      * and for SFTP channels are presumably closed when the client disconnects.  This functions is intended
      * for SCP more than anything.
      */
     protected function close_channel(int $client_channel): void
+    {
+        $this->send_channel_close($client_channel);
+
+        $this->curTimeout = 5;
+        // the status stays set until the server's SSH_MSG_CHANNEL_CLOSE, which can arrive after this stops waiting for it
+        while (!is_bool($this->get_channel_packet($client_channel))) {
+        }
+
+        $this->close_channel_bitmap($client_channel);
+    }
+
+    /**
+     * Closes a channel without waiting for the server to close it too
+     */
+    protected function send_channel_close(int $client_channel): void
     {
         // see http://tools.ietf.org/html/rfc4254#section-5.3
 
@@ -4277,14 +4484,6 @@ class SSH2
         $this->channel_status[$client_channel] = MessageType::CHANNEL_CLOSE;
 
         $this->channelCount--;
-
-        $this->curTimeout = 5;
-        while (!is_bool($this->get_channel_packet($client_channel))) {
-        }
-
-        unset($this->channel_status[$client_channel]);
-
-        $this->close_channel_bitmap($client_channel);
     }
 
     /**
@@ -4292,14 +4491,12 @@ class SSH2
      */
     private function close_channel_bitmap(int $client_channel): void
     {
-        switch ($client_channel) {
-            case self::CHANNEL_SHELL:
-                // Shell status has been maintained in the bitmap for backwards
-                //  compatibility sake, but can be removed going forward
-                if ($this->bitmap & self::MASK_SHELL) {
-                    $this->bitmap &= ~self::MASK_SHELL;
-                }
-                break;
+        if ($client_channel === self::CHANNEL_SHELL) {
+            // Shell status has been maintained in the bitmap for backwards
+            //  compatibility sake, but can be removed going forward
+            if ($this->bitmap & self::MASK_SHELL) {
+                $this->bitmap &= ~self::MASK_SHELL;
+            }
         }
     }
 
@@ -4333,7 +4530,7 @@ class SSH2
      *
      * Returns a string if NET_SSH2_LOGGING == self::LOG_COMPLEX, an array if NET_SSH2_LOGGING == self::LOG_SIMPLE and false if !defined('NET_SSH2_LOGGING')
      *
-     * @psalm-suppress PossiblyUnusedMethod
+     * @return list<string>|string|null
      */
     public function getLog(): array|string|null
     {
@@ -4346,7 +4543,7 @@ class SSH2
                 return $this->message_number_log;
             case self::LOG_COMPLEX:
                 $log = $this->format_log($this->message_log, $this->message_number_log);
-                return PHP_SAPI == 'cli' ? $log : '<pre>' . $log . '</pre>';
+                return PHP_SAPI === 'cli' ? $log : '<pre>' . $log . '</pre>';
             default:
                 return null;
         }
@@ -4354,6 +4551,9 @@ class SSH2
 
     /**
      * Formats a log for printing
+     *
+     * @param list<string> $message_log
+     * @param list<string> $message_number_log
      */
     protected function format_log(array $message_log, array $message_number_log): string
     {
@@ -4370,7 +4570,7 @@ class SSH2
                     $output .= str_pad(dechex($j), 7, '0', STR_PAD_LEFT) . '0  ';
                 }
                 $fragment = Strings::shift($current_log, $this->log_short_width);
-                $hex = substr(preg_replace_callback('#.#s', fn ($matches) => $this->log_boundary . str_pad(dechex(ord($matches[0])), 2, '0', STR_PAD_LEFT), $fragment), strlen($this->log_boundary));
+                $hex = substr(preg_replace_callback('#.#s', fn (array $matches): string => $this->log_boundary . str_pad(dechex(ord($matches[0])), 2, '0', STR_PAD_LEFT), $fragment), strlen($this->log_boundary));
                 // replace non ASCII printable characters with dots
                 // http://en.wikipedia.org/wiki/ASCII#ASCII_printable_characters
                 // also replace < with a . since < messes up the output on web browsers
@@ -4382,6 +4582,25 @@ class SSH2
         }
 
         return $output;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getDebugMessages(): array
+    {
+        return $this->debugMessages;
+    }
+
+    /**
+     * Adds a message to the list returned by getDebugMessages(), discarding the oldest one if the list is full
+     */
+    private function append_debug_message(string $message): void
+    {
+        $this->debugMessages[] = $message;
+        if (count($this->debugMessages) > self::DEBUG_MESSAGES_MAX_COUNT) {
+            array_shift($this->debugMessages);
+        }
     }
 
     /**
@@ -4398,6 +4617,10 @@ class SSH2
         }
     }
 
+    /**
+     * @param array<string> $array1
+     * @param array<string> $array2
+     */
     private static function array_intersect_first(array $array1, array $array2): ?string
     {
         foreach ($array1 as $value) {
@@ -4419,9 +4642,39 @@ class SSH2
     }
 
     /**
+     * Return the raw server identification.
+     *
+     * Quoting the SSH2 specs, "the server MAY send other lines of data before sending the version
+     * string." The implication is that lines preceeeding the version string are *not* part of the
+     * version string. getServerIdentification() returns the server string. This function returns
+     * the server string and the lines preceding it.
+     */
+    public function getRawServerIdentification(): string
+    {
+        $this->connect();
+
+        return $this->raw_server_identifier;
+    }
+
+    /**
      * Returns a list of algorithms the server supports
      *
-     * @psalm-suppress PossiblyUnusedMethod
+     * @return array{
+     *     kex: list<string>,
+     *     hostkey: list<string>,
+     *     client_to_server: array{
+     *         crypt: list<string>,
+     *         mac: list<string>,
+     *         comp: list<string>,
+     *         lang: list<string>,
+     *     },
+     *     server_to_client: array{
+     *         crypt: list<string>,
+     *         mac: list<string>,
+     *         comp: list<string>,
+     *         lang: list<string>,
+     *     },
+     * }
      */
     public function getServerAlgorithms(): array
     {
@@ -4447,10 +4700,12 @@ class SSH2
 
     /**
      * Returns a list of KEX algorithms that phpseclib supports
+     *
+     * @return list<string>
      */
     public static function getSupportedKEXAlgorithms(): array
     {
-        $kex_algorithms = [
+        return [
             // Elliptic Curve Diffie-Hellman Key Agreement (ECDH) using
             // Curve25519. See doc/curve25519-sha256@libssh.org.txt in the
             // libssh repository for more information.
@@ -4475,12 +4730,12 @@ class SSH2
 
             'diffie-hellman-group1-sha1', // REQUIRED
         ];
-
-        return $kex_algorithms;
     }
 
     /**
      * Returns a list of host key algorithms that phpseclib supports
+     *
+     * @return list<string>
      */
     public static function getSupportedHostKeyAlgorithms(): array
     {
@@ -4498,6 +4753,8 @@ class SSH2
 
     /**
      * Returns a list of symmetric key algorithms that phpseclib supports
+     *
+     * @return list<string>
      */
     public static function getSupportedEncryptionAlgorithms(): array
     {
@@ -4509,8 +4766,6 @@ class SSH2
             // from <http://tools.ietf.org/html/rfc4345#section-4>:
             'arcfour256',
             'arcfour128',
-
-            //'arcfour',      // OPTIONAL          the ARCFOUR stream cipher with a 128-bit key
 
             // CTR modes from <http://tools.ietf.org/html/rfc4344#section-4>:
             'aes128-ctr',     // RECOMMENDED       AES (Rijndael) in SDCTR mode, with 128-bit key
@@ -4539,7 +4794,7 @@ class SSH2
             'twofish192-cbc', // OPTIONAL          Twofish with a 192-bit key
             'twofish256-cbc',
             'twofish-cbc',    // OPTIONAL          alias for "twofish256-cbc"
-                              //                   (this is being retained for historical reasons)
+            //                   (this is being retained for historical reasons)
 
             'blowfish-ctr',   // OPTIONAL          Blowfish in SDCTR mode
 
@@ -4549,7 +4804,7 @@ class SSH2
 
             '3des-cbc',       // REQUIRED          three-key 3DES in CBC mode
 
-             //'none'           // OPTIONAL          no encryption; NOT RECOMMENDED
+            //'none'           // OPTIONAL          no encryption; NOT RECOMMENDED
         ];
 
         if (self::$crypto_engine) {
@@ -4575,7 +4830,7 @@ class SSH2
                 switch ($algo) {
                     // Eval engines do not exist for ChaCha20 or RC4 because they would not benefit from one.
                     // to benefit from an Eval engine they'd need to loop a variable amount of times, they'd
-                    // need to do table lookups (eg. sbox subsitutions). ChaCha20 doesn't do either because
+                    // need to do table lookups (eg. sbox substitutions). ChaCha20 doesn't do either because
                     // it's a so-called ARX cipher, meaning that the only operations it does are add (A), rotate (R)
                     // and XOR (X). RC4 does do table lookups but being a stream cipher it works differently than
                     // block ciphers. with RC4 you XOR the plaintext against a keystream and the keystream changes
@@ -4596,13 +4851,13 @@ class SSH2
                     case 'chacha20-poly1305@openssh.com':
                     case 'arcfour128':
                     case 'arcfour256':
-                        if ($engine != 'PHP') {
+                        if ($engine !== 'PHP') {
                             continue 2;
                         }
                         break;
                     case 'aes128-gcm@openssh.com':
                     case 'aes256-gcm@openssh.com':
-                        if ($engine == 'OpenSSL') {
+                        if ($engine === 'OpenSSL') {
                             continue 2;
                         }
                         $obj->setNonce('dummydummydu');
@@ -4619,6 +4874,8 @@ class SSH2
 
     /**
      * Returns a list of MAC algorithms that phpseclib supports
+     *
+     * @return list<string>
      */
     public static function getSupportedMACAlgorithms(): array
     {
@@ -4649,6 +4906,8 @@ class SSH2
 
     /**
      * Returns a list of compression algorithms that phpseclib supports
+     *
+     * @return list<string>
      */
     public static function getSupportedCompressionAlgorithms(): array
     {
@@ -4664,6 +4923,13 @@ class SSH2
      * Return list of negotiated algorithms
      *
      * Uses the same format as https://www.php.net/ssh2-methods-negotiated
+     *
+     * @return array{
+     *     kex: ?string,
+     *     hostkey: string,
+     *     client_to_server: array{crypt: string, mac: string, comp: string},
+     *     server_to_client: array{crypt: string, mac: string, comp: string},
+     * }
      */
     public function getAlgorithmsNegotiated(): array
     {
@@ -4693,8 +4959,6 @@ class SSH2
 
     /**
      * Force multiple channels (even if phpseclib has decided to disable them)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function forceMultipleChannels(): void
     {
@@ -4703,8 +4967,6 @@ class SSH2
 
     /**
      * Allows you to set the terminal
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setTerminal(string $term): void
     {
@@ -4714,6 +4976,13 @@ class SSH2
     /**
      * Accepts an associative array with up to four parameters as described at
      * <https://www.php.net/manual/en/function.ssh2-connect.php>
+     *
+     * @param array{
+     *     kex?: string|array<string>,
+     *     hostkey?: string|array<string>,
+     *     client_to_server?: array{crypt?: string|array<string>, comp?: string|array<string>, mac?: string|array<string>},
+     *     server_to_client?: array{crypt?: string|array<string>, comp?: string|array<string>, mac?: string|array<string>},
+     * } $methods
      */
     public function setPreferredAlgorithms(array $methods): void
     {
@@ -4805,9 +5074,9 @@ class SSH2
                 $m = $m[$subkey];
             }
 
-            if (count($p) != count($m)) {
+            if (count($p) !== count($m)) {
                 $diff = array_diff($m, $p);
-                $msg = count($diff) == 1 ?
+                $msg = count($diff) === 1 ?
                     ' is not a supported algorithm' :
                     ' are not supported algorithms';
                 throw new UnsupportedAlgorithmException(implode(', ', $diff) . $msg);
@@ -4822,8 +5091,6 @@ class SSH2
      *
      * Quoting from the RFC, "in some jurisdictions, sending a warning message before
      * authentication may be relevant for getting legal protection."
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getBannerMessage(): string
     {
@@ -4834,7 +5101,7 @@ class SSH2
      * Returns the server public host key.
      *
      * Caching this the first time you connect to a server and checking the result on subsequent connections
-     * is recommended.  Returns false if the server signature is not signed correctly with the public host key.
+     * is recommended.  Returns null if the server signature is not signed correctly with the public host key.
      */
     public function getServerPublicHostKey(): ?string
     {
@@ -4895,6 +5162,8 @@ class SSH2
                 throw new NoSupportedAlgorithmsException('Unsupported signature format');
         }
 
+        // the server host key is a public key, so loadFormat() returned the concrete public key class
+        /** @var DSA\PublicKey|EC\PublicKey|RSA\PublicKey $key */
         if (!$key->verify($this->exchange_hash, $signature)) {
             $this->disconnect_helper(DisconnectReason::HOST_KEY_NOT_VERIFIABLE);
             return null;
@@ -4904,11 +5173,11 @@ class SSH2
     }
 
     /**
-     * Returns the exit status of an SSH command or false
+     * Returns the exit status of an SSH command or null
      */
     public function getExitStatus(): ?int
     {
-        if (!isset($this->exit_status)) {
+        if ($this->exit_status === null) {
             return null;
         }
         return $this->exit_status;
@@ -4916,8 +5185,6 @@ class SSH2
 
     /**
      * Returns the number of columns for the terminal window size.
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getWindowColumns(): int
     {
@@ -4926,8 +5193,6 @@ class SSH2
 
     /**
      * Returns the number of rows for the terminal window size.
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getWindowRows(): int
     {
@@ -4936,8 +5201,6 @@ class SSH2
 
     /**
      * Sets the number of columns for the terminal window size.
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setWindowColumns(int $value): void
     {
@@ -4946,8 +5209,6 @@ class SSH2
 
     /**
      * Sets the number of rows for the terminal window size.
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setWindowRows(int $value): void
     {
@@ -4956,8 +5217,6 @@ class SSH2
 
     /**
      * Sets the number of columns and rows for the terminal window size.
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setWindowSize(int $columns = 80, int $rows = 24): void
     {
@@ -4970,12 +5229,10 @@ class SSH2
      */
     public function __toString(): string
     {
-        return $this->getResourceId();
+        return $this->resourceId;
     }
 
     /**
-     * Get Resource ID
-     *
      * We use {} because that symbols should not be in URL according to
      * {@link http://tools.ietf.org/html/rfc3986#section-2 RFC}.
      * It will safe us from any conflicts, because otherwise regexp will
@@ -4983,14 +5240,13 @@ class SSH2
      */
     public function getResourceId(): string
     {
-        return '{' . spl_object_hash($this) . '}';
+        return $this->resourceId;
     }
 
     public static function getConnectionByResourceId(string $id): ?SSH2
     {
         if (array_key_exists($id, self::$connections)) {
             /**
-             * @psalm-ignore-var
              * @var SSH2|null $ssh2
              */
             $ssh2 =  self::$connections[$id]->get();
@@ -5033,9 +5289,8 @@ class SSH2
     /**
      * Return the list of authentication methods that may productively continue authentication.
      *
+     * @return list<string>|null
      * @see https://tools.ietf.org/html/rfc4252#section-5.1
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getAuthMethodsToContinue(): ?array
     {
@@ -5044,8 +5299,6 @@ class SSH2
 
     /**
      * Enables "smart" multi-factor authentication (MFA)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function enableSmartMFA(): void
     {
@@ -5054,8 +5307,6 @@ class SSH2
 
     /**
      * Disables "smart" multi-factor authentication (MFA)
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function disableSmartMFA(): void
     {
@@ -5064,11 +5315,17 @@ class SSH2
 
     /**
      * How many bytes until the next key re-exchange?
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function setBytesUntilKeyReexchange(int $bytes): void
     {
         $this->doKeyReexchangeAfterXBytes = $bytes;
+    }
+
+    /**
+     * How many key re-exchanges have taken place?
+     */
+    public function getKEXCount(): int
+    {
+        return $this->kex_count;
     }
 }

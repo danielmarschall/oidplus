@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 namespace phpseclib4\File\ASN1\Types;
 
+use function array_diff_key;
+
 /**
  * ASN.1 UTC Time
  *
@@ -29,5 +31,10 @@ class UTCTime extends \DateTime implements BaseType
     public function __toString(): string
     {
         return $this->format('Y-m-d H:i:s');
+    }
+
+    public function __debugInfo(): array
+    {
+        return array_diff_key((array) $this, ['metadata' => 1]);
     }
 }

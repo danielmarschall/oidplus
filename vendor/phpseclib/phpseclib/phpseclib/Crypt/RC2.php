@@ -38,6 +38,13 @@ namespace phpseclib4\Crypt;
 use phpseclib4\Crypt\Common\BlockCipher;
 use phpseclib4\Exception\LengthException;
 
+use function array_unshift;
+use function array_values;
+use function defined;
+use function pack;
+use function strlen;
+use function unpack;
+
 /**
  * Pure-PHP implementation of RC2.
  */
@@ -63,7 +70,7 @@ class RC2 extends BlockCipher
     /**
      * Key Length (in bytes)
      *
-     * @see \phpseclib4\Crypt\RC2::setKeyLength()
+     * @see self::setKeyLength()
      */
     protected int $key_length = 16; // = 128 bits
 
@@ -92,6 +99,7 @@ class RC2 extends BlockCipher
     /**
      * The Key Schedule
      *
+     * @var list<int>
      * @see self::setupKey()
      */
     private array $keys;
@@ -214,25 +222,24 @@ class RC2 extends BlockCipher
     /**
      * Test for engine validity
      *
-     * This is mainly just a wrapper to set things up for \phpseclib4\Crypt\Common\SymmetricKey::isValidEngine()
+     * This is mainly just a wrapper to set things up for Common\SymmetricKey::isValidEngine()
      *
      * @see Common\SymmetricKey::__construct()
      */
     protected function isValidEngineHelper(int $engine): bool
     {
-        switch ($engine) {
-            case self::ENGINE_OPENSSL:
-                if ($this->current_key_length != 128 || strlen($this->orig_key) < 16) {
-                    return false;
-                }
-                // quoting https://www.openssl.org/news/openssl-3.0-notes.html, OpenSSL 3.0.1
-                // "Moved all variations of the EVP ciphers CAST5, BF, IDEA, SEED, RC2, RC4, RC5, and DES to the legacy provider"
-                // in theory openssl_get_cipher_methods() should catch this but, on GitHub Actions, at least, it does not
-                if (defined('OPENSSL_VERSION_NUMBER') && OPENSSL_VERSION_NUMBER >= 0x30000010) {
-                    return false;
-                }
-                $this->cipher_name_openssl_ecb = 'rc2-ecb';
-                $this->cipher_name_openssl = 'rc2-' . $this->openssl_translate_mode();
+        if ($engine === self::ENGINE_OPENSSL) {
+            if (!isset($this->orig_key) || $this->current_key_length !== 128 || strlen($this->orig_key) < 16) {
+                return false;
+            }
+            // quoting https://www.openssl.org/news/openssl-3.0-notes.html, OpenSSL 3.0.1
+            // "Moved all variations of the EVP ciphers CAST5, BF, IDEA, SEED, RC2, RC4, RC5, and DES to the legacy provider"
+            // in theory openssl_get_cipher_methods() should catch this but, on GitHub Actions, at least, it does not
+            if (defined('OPENSSL_VERSION_NUMBER') && OPENSSL_VERSION_NUMBER >= 0x30000010) {
+                return false;
+            }
+            $this->cipher_name_openssl_ecb = 'rc2-ecb';
+            $this->cipher_name_openssl = 'rc2-' . $this->openssl_translate_mode();
         }
 
         return parent::isValidEngineHelper($engine);
@@ -243,7 +250,7 @@ class RC2 extends BlockCipher
      *
      * Valid key lengths are 8 to 1024.
      * Calling this function after setting the key has no effect until the next
-     *  \phpseclib4\Crypt\RC2::setKey() call.
+     *  RC2::setKey() call.
      *
      * @param int $length in bits
      * @throws LengthException if the key length isn't supported
@@ -263,7 +270,7 @@ class RC2 extends BlockCipher
      */
     public function getKeyLength(): int
     {
-        return $this->current_key_length;
+        return $this->current_key_length ?? $this->default_key_length;
     }
 
     /**
@@ -281,9 +288,7 @@ class RC2 extends BlockCipher
     {
         $this->orig_key = $key;
 
-        if ($t1 === null) {
-            $t1 = $this->default_key_length;
-        }
+        $t1 ??= $this->default_key_length;
 
         if ($t1 < 1 || $t1 > 1024) {
             throw new LengthException('Key size of ' . $t1 . ' bits is not supported by this algorithm. Only keys between 1 and 1024 bits, inclusive, are supported');
@@ -331,13 +336,13 @@ class RC2 extends BlockCipher
     /**
      * Encrypts a message.
      *
-     * Mostly a wrapper for \phpseclib4\Crypt\Common\SymmetricKey::encrypt, with some additional OpenSSL handling code
+     * Mostly a wrapper for Common\SymmetricKey::encrypt, with some additional OpenSSL handling code
      *
      * @see self::decrypt()
      */
     public function encrypt(#[\SensitiveParameter] string $plaintext): string
     {
-        if ($this->engine == self::ENGINE_OPENSSL) {
+        if (isset($this->engine) && $this->engine === self::ENGINE_OPENSSL) {
             $temp = $this->key;
             $this->key = $this->orig_key;
             $result = parent::encrypt($plaintext);
@@ -351,13 +356,13 @@ class RC2 extends BlockCipher
     /**
      * Decrypts a message.
      *
-     * Mostly a wrapper for \phpseclib4\Crypt\Common\SymmetricKey::decrypt, with some additional OpenSSL handling code
+     * Mostly a wrapper for Common\SymmetricKey::decrypt, with some additional OpenSSL handling code
      *
      * @see self::encrypt()
      */
     public function decrypt(string $ciphertext): string
     {
-        if ($this->engine == self::ENGINE_OPENSSL) {
+        if (isset($this->engine) && $this->engine === self::ENGINE_OPENSSL) {
             $temp = $this->key;
             $this->key = $this->orig_key;
             $result = parent::decrypt($ciphertext);
@@ -459,7 +464,7 @@ class RC2 extends BlockCipher
      */
     protected function setupKey(): void
     {
-        // Key has already been expanded in \phpseclib4\Crypt\RC2::setKey():
+        // Key has already been expanded in RC2::setKey():
         // Only the first value must be altered.
         $l = unpack('Ca/Cb/v*', $this->key);
         array_unshift($l, self::$pitable[$l['a']] | ($l['b'] << 8));
@@ -472,7 +477,6 @@ class RC2 extends BlockCipher
      * Setup the performance-optimized function for de/encrypt()
      *
      * @see Common\SymmetricKey::setupInlineCrypt()
-     * @psalm-suppress PossiblyUnusedMethod
      */
     protected function setupInlineCrypt(): void
     {

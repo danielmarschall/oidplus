@@ -1,6 +1,6 @@
 {
   "name": "js-sha3",
-  "version": "0.13.0",
+  "version": "0.16.0",
   "description": "A simple SHA-3 / Keccak / SHAKE / cSHAKE / KMAC / TupleHash / ParallelHash hash function for JavaScript supports UTF-8 encoding.",
   "main": "src/sha3.js",
   "module": "build/sha3.mjs",
@@ -67,6 +67,8 @@
   },
   "overrides": {
     "diff": "^8.0.3",
-    "serialize-javascript": "^7.0.7"
+    "glob": "^14.0.2",
+    "minimatch": "^11.0.1",
+    "serialize-javascript": "^7.1.3"
   }
 }

@@ -18,6 +18,10 @@ namespace phpseclib4\Crypt\Common\Traits;
 use phpseclib4\Crypt\Hash;
 use phpseclib4\Math\BigInteger;
 
+use function ceil;
+use function strlen;
+use function substr;
+
 /**
  * PKCS12 PBKDF Helper for Symmetric Keys and MACs
  *
@@ -37,12 +41,15 @@ trait PKCS12Helper
      * @return string $a
      * @see self::setPassword()
      */
-    private static function pkcs12helper(int $n, Hash $hashObj, string $i, string $d, int $count): string
-    {
+    private static function pkcs12helper(
+        int $n,
+        Hash $hashObj,
+        #[\SensitiveParameter] string $i,
+        string $d,
+        int $count
+    ): string {
         static $one;
-        if (!isset($one)) {
-            $one = new BigInteger(1);
-        }
+        $one ??= new BigInteger(1);
 
         $blockLength = $hashObj->getBlockLength() >> 3;
 

@@ -19,6 +19,11 @@ use phpseclib4\Exception\InvalidArgumentException;
 use phpseclib4\Math\BigInteger\Engines\{Engine, PHP};
 use phpseclib4\Math\BigInteger\Engines\PHP\Reductions\PowerOfTwo;
 
+use function count;
+use function decbin;
+use function strlen;
+use function strrpos;
+
 /**
  * PHP Montgomery Modular Exponentiation Engine
  *
@@ -31,7 +36,7 @@ abstract class Montgomery extends Base
      */
     public static function isValidEngine(): bool
     {
-        return static::class != __CLASS__;
+        return static::class !== self::class;
     }
 
     /**
@@ -64,9 +69,11 @@ abstract class Montgomery extends Base
         // at this point, 2^$j * $n/(2^$j) == $n
 
         $mod1 = clone $n;
+        // @phpstan-ignore variable.undefined (powModOuter() rejects a zero modulus, so the loop finds a nonzero limb and sets $j)
         $mod1->rshift($j);
         $mod2 = new $class();
         $mod2->value = [1];
+        // @phpstan-ignore variable.undefined (powModOuter() rejects a zero modulus, so the loop finds a nonzero limb and sets $j)
         $mod2->lshift($j);
 
         $part1 = $mod1->value != [1] ? parent::slidingWindow($x, $e, $mod1, $class) : new $class();

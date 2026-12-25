@@ -16,14 +16,15 @@ declare(strict_types=1);
 namespace phpseclib4\File\ASN1\Types;
 
 use phpseclib4\Common\Functions\Strings;
+use phpseclib4\Crypt\Common\PublicKey;
 use phpseclib4\Exception\{
     BadMethodCallException,
     InvalidArgumentException,
     UnexpectedValueException,
     UnsupportedValueException
 };
-use phpseclib4\File\ASN1\Constructed;
-use phpseclib4\File\{ASN1, X509};
+use phpseclib4\File\ASN1\{Constructed, Element};
+use phpseclib4\File\{ASN1, CRL, X509};
 use phpseclib4\File\CMS\EnvelopedData\KeyAgreeRecipient\EncryptedKey;
 use phpseclib4\File\CMS\EnvelopedData\Recipient;
 use phpseclib4\File\CMS\SignedData\Signer;
@@ -35,8 +36,11 @@ use phpseclib4\File\CMS\SignedData\Signer;
  * @implements \ArrayAccess<string, mixed>
  * @implements \Iterator<string, mixed>
  */
-class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
+class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType, \Stringable
 {
+    /**
+     * @var array<string, callable|array<string, mixed>>
+     */
     public array $rules = [];
     public Choice|Constructed|null $parent = null;
     public int $depth = 0;
@@ -44,9 +48,6 @@ class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
     private bool $forcedCache = false;
     private bool $iteratorStart = true;
 
-    /**
-     * Constructor
-     */
     public function __construct(public string $index, public mixed $value)
     {
     }
@@ -174,7 +175,7 @@ class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
     {
         if (!Strings::is_stringable($this->value)) {
             $reflect = new \ReflectionClass($this->value);
-            throw new InvalidArgumentException($reflect->getShortName() . ' isn\'t stringable');
+            throw new InvalidArgumentException($reflect->getShortName() . " isn't stringable");
         }
         return (string) $this->value;
     }
@@ -184,6 +185,9 @@ class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
         return 1;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(bool $convertPrimitives = false): array
     {
         if ($this->value instanceof Constructed || $this->value instanceof Choice) {
@@ -195,7 +199,12 @@ class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
         if ($this->value instanceof Signer || $this->value instanceof Recipient || $this->value instanceof EncryptedKey) {
             return [$this->index => $this->value->toArray($convertPrimitives)];
         }
-        return [$this->index => $convertPrimitives ? ASN1::convertToPrimitive($this->value) : $this->value];
+        $convertible = $this->value instanceof BaseType
+            || $this->value instanceof Element
+            || $this->value instanceof PublicKey
+            || $this->value instanceof X509
+            || $this->value instanceof CRL;
+        return [$this->index => $convertPrimitives && $convertible ? ASN1::convertToPrimitive($this->value) : $this->value];
     }
 
     public function reconstituteKeyHelper(): ?string
@@ -203,7 +212,7 @@ class Choice implements \ArrayAccess, \Countable, \Iterator, BaseType
         if (!isset($this->key)) {
             return null;
         }
-        return !isset($this->parent) || !isset($this->parent->key) ? (string) $this->key : $this->parent->reconstituteKeyHelper() . '/' . $this->key;
+        return $this->parent === null || !isset($this->parent->key) ? (string) $this->key : $this->parent->reconstituteKeyHelper() . '/' . $this->key;
     }
 
     public function invalidateCache(): void

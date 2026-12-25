@@ -51,6 +51,7 @@ use phpseclib4\File\ASN1\Types\{
     OctetString,
     PrintableString,
     TeletexString,
+    UniversalString,
     UTCTime,
     UTF8String,
     VideotexString,
@@ -60,6 +61,55 @@ use phpseclib4\File\CMS\EnvelopedData\KeyAgreeRecipient\EncryptedKey;
 use phpseclib4\File\CMS\EnvelopedData\Recipient;
 use phpseclib4\File\CMS\SignedData\Signer;
 use phpseclib4\Math\BigInteger;
+
+use function array_fill;
+use function array_flip;
+use function array_key_exists;
+use function array_keys;
+use function array_map;
+use function array_merge;
+use function array_pad;
+use function array_pop;
+use function array_reverse;
+use function array_search;
+use function array_shift;
+use function array_slice;
+use function array_unshift;
+use function bindec;
+use function chr;
+use function chunk_split;
+use function class_exists;
+use function count;
+use function date_default_timezone_get;
+use function explode;
+use function floor;
+use function get_debug_type;
+use function implode;
+use function in_array;
+use function ini_get;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
+use function is_numeric;
+use function is_object;
+use function is_string;
+use function ltrim;
+use function min;
+use function ord;
+use function pack;
+use function preg_match;
+use function preg_replace;
+use function preg_split;
+use function rtrim;
+use function sort;
+use function str_contains;
+use function str_pad;
+use function str_replace;
+use function str_split;
+use function strlen;
+use function substr;
+use function unpack;
 
 /**
  * Pure-PHP ASN.1 Parser
@@ -71,37 +121,37 @@ abstract class ASN1
     /**
      * Return internal array representation
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_ARRAY = 0;
     /**
      * Return string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_STRING = 1;
     /**
      * Return ASN.1 name string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_ASN1 = 2;
     /**
      * Return OpenSSL compatible array
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_OPENSSL = 3;
     /**
      * Return canonical ASN.1 RDNs string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_CANON = 4;
     /**
      * Return name hash for file indexing
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_HASH = 5;
 
@@ -120,13 +170,13 @@ abstract class ASN1
     public const TYPE_OCTET_STRING      = 4;
     public const TYPE_NULL              = 5;
     public const TYPE_OBJECT_IDENTIFIER = 6;
-    //const TYPE_OBJECT_DESCRIPTOR = 7;
-    //const TYPE_INSTANCE_OF       = 8; // EXTERNAL
+    //public const TYPE_OBJECT_DESCRIPTOR = 7; // not implemented
+    //public const TYPE_INSTANCE_OF       = 8; // EXTERNAL; not implemented
     public const TYPE_REAL              = 9;
     public const TYPE_ENUMERATED        = 10;
-    //const TYPE_EMBEDDED          = 11;
+    //public const TYPE_EMBEDDED          = 11; // not implemented
     public const TYPE_UTF8_STRING       = 12;
-    //const TYPE_RELATIVE_OID      = 13;
+    //public const TYPE_RELATIVE_OID      = 13; // not implemented
     public const TYPE_SEQUENCE          = 16; // SEQUENCE OF
     public const TYPE_SET               = 17; // SET OF
 
@@ -143,7 +193,7 @@ abstract class ASN1
     public const TYPE_VISIBLE_STRING   = 26; // ISO646String
     public const TYPE_GENERAL_STRING   = 27;
     public const TYPE_UNIVERSAL_STRING = 28;
-    //const TYPE_CHARACTER_STRING = 29;
+    //public const TYPE_CHARACTER_STRING = 29; // not implemented
     public const TYPE_BMP_STRING       = 30;
 
     // Tag Aliases
@@ -175,13 +225,15 @@ abstract class ASN1
     /**
      * ASN.1 object identifiers
      *
-     * @var array
+     * @var array<string, string>
      * @link http://en.wikipedia.org/wiki/Object_identifier
      */
     private static array $oids = [];
 
     /**
      * ASN.1 object identifier reverse mapping
+     *
+     * @var array<string, string>
      */
     private static array $reverseOIDs = [];
 
@@ -195,6 +247,7 @@ abstract class ASN1
      *
      * Useful for debug purposes
      *
+     * @var list<int|string>
      * @see self::encode_der()
      */
     private static array $location;
@@ -207,8 +260,6 @@ abstract class ASN1
      * @see self::encodeDER()
      */
     private static bool $useEncodedCache = true;
-
-    private static ?bool $use64BitOIDHandling = null;
 
     /**
      * Cache Invalidation Flag
@@ -228,35 +279,42 @@ abstract class ASN1
     private static int $recursionDepth = 128;
 
     /**
-     * Decode the tag
-     *
      * Returns the class, whether or not the tag is primitive or constructed and the tag number
+     *
+     * @return array{
+     *     constructed: int<0, 1>,
+     *     tag: int<0, max>,
+     *     class: int<0, 3>,
+     * }
      */
-    public static function decodeTag(string $encoded, int &$encoded_pos = 0): array
+    public static function decodeTag(string $encoded, int &$encoded_pos = 0, ?int $end = null): array
     {
-        if (!isset($encoded[$encoded_pos])) {
+        $end ??= strlen($encoded);
+        if ($encoded_pos >= $end) {
             throw new UnexpectedValueException('Not enough bytes to decode tag 1');
         }
 
         $type = ord($encoded[$encoded_pos++]);
-        $offset = 1;
+        $maxTag = PHP_INT_MAX >> 7;
 
         $constructed = ($type >> 5) & 1;
 
         $tag = $type & 0x1F;
-        if ($tag == 0x1F) {
+        if ($tag === 0x1F) {
             $tag = 0;
             // process septets (since the eighth bit is ignored, it's not an octet)
             do {
-                if (!isset($encoded[$encoded_pos])) {
+                if ($encoded_pos >= $end) {
                     throw new UnexpectedValueException('Not enough bytes to decode tag 2');
                 }
                 $temp = ord($encoded[$encoded_pos++]);
-                $offset++;
                 $loop = $temp >> 7;
+                if ($tag > $maxTag) {
+                    throw new UnexpectedValueException('Tag number is too large');
+                }
                 $tag <<= 7;
                 $temp &= 0x7F;
-                if ($offset == 2 && $temp == 0) {
+                if ($tag === 0 && $temp === 0) {
                     throw new UnexpectedValueException('Bits 7 to 1 of the first subsequent octet shall not be all zero');
                 }
                 $tag |= $temp;
@@ -265,22 +323,21 @@ abstract class ASN1
 
         $class = ($type >> 6) & 3;
 
-        return compact('constructed', 'tag', 'class');
+        return ['constructed' => $constructed, 'tag' => $tag, 'class' => $class];
     }
 
     /**
-     * Decode the length
-     *
      * Returns null if the length is of the indefinite form
      */
-    public static function decodeLength(string $encoded, int &$encoded_pos = 0): ?int
+    public static function decodeLength(string $encoded, int &$encoded_pos = 0, ?int $end = null): ?int
     {
+        $end ??= strlen($encoded);
         // Length, as discussed in paragraph 8.1.3 of X.690-0207.pdf#page=13
-        if (!isset($encoded[$encoded_pos])) {
+        if ($encoded_pos >= $end) {
             throw new UnexpectedValueException('Not enough bytes to decode length');
         }
         $length = ord($encoded[$encoded_pos++]);
-        if ($length == 0x80) { // indefinite length
+        if ($length === 0x80) { // indefinite length
             // "[A sender shall] use the indefinite form (see 8.1.3.6) if the encoding is constructed and is not all
             //  immediately available." -- paragraph 8.1.3.2.c
             return null;
@@ -290,7 +347,14 @@ abstract class ASN1
             // technically, the long form of the length can be represented by up to 126 octets (bytes), but we'll only
             // support it up to four.
             $length &= 0x7F;
-            $temp = substr($encoded, $encoded_pos, $length);
+            $temp = substr($encoded, $encoded_pos, min($length, $end - $encoded_pos));
+            if (strlen($temp) < $length) {
+                // the missing octets would otherwise read as zero
+                throw new UnexpectedValueException('Not enough bytes to decode length');
+            }
+            if (strlen($temp) > 4 && ltrim(substr($temp, 0, -4), chr(0)) !== '') {
+                throw new UnexpectedValueException('Length is too large');
+            }
             $encoded_pos += $length;
             [, $length] = unpack('N', substr(str_pad($temp, 4, chr(0), STR_PAD_LEFT), -4));
         }
@@ -307,6 +371,7 @@ abstract class ASN1
      *
      * $start is the position in the _original_ $encoded string
      * $encoded_pos is the position in the _current_ $encoded string (which may have been passed through substr)
+     * $end is where the content of the enclosing element ends in $encoded, if not at the end of $encoded
      * in what's returned, length is not set if it's indefinite length. when it is set it does not include the header
      * length.
      *
@@ -321,9 +386,19 @@ abstract class ASN1
      *
      * - length: if the definitive length is used. if this is not present you know the indefinite length is being used
      * - constant: if a constant is being used
+     *
+     * @return array{
+     *     start: int,
+     *     headerlength: int,
+     *     length?: ?int,
+     *     type: int,
+     *     constant?: int,
+     *     content: Element|BaseType|string,
+     * }
      */
-    public static function decodeBER(string $encoded, int $start = 0, int $encoded_pos = 0): array
+    public static function decodeBER(string $encoded, int $start = 0, int $encoded_pos = 0, ?int $end = null): array
     {
+        $end ??= strlen($encoded);
         $current = ['start' => $start];
 
         $old_encoded_pos = $encoded_pos;
@@ -331,19 +406,25 @@ abstract class ASN1
             'constructed' => $constructed,
             'tag' => $tag,
             'class' => $class
-        ] = self::decodeTag($encoded, $encoded_pos);
-        $length = self::decodeLength($encoded, $encoded_pos);
+        ] = self::decodeTag($encoded, $encoded_pos, $end);
+        $length = self::decodeLength($encoded, $encoded_pos, $end);
         $current['headerlength'] = $encoded_pos - $old_encoded_pos;
+        if (!isset($length) && !$constructed) {
+            // X.690 8.1.3.2: the indefinite form is only for constructed encodings
+            throw new UnexpectedValueException('Primitive element with indefinite length');
+        }
         if (isset($length)) {
             $current['length'] = $length;
         }
 
         $start += $current['headerlength'];
 
-        if ($length > (strlen($encoded) - $encoded_pos)) {
-            throw new UnexpectedValueException("Length ($length) exceeds number of available bytes (" . (strlen($encoded) - $encoded_pos) . ')');
+        if ($length > ($end - $encoded_pos)) {
+            throw new UnexpectedValueException("Length ($length) exceeds number of available bytes (" . ($end - $encoded_pos) . ')');
         }
-        $content = substr($encoded, $encoded_pos, $length);
+        // constructed elements share $encoded instead of getting a copy of their content, which would make the memory
+        // used grow with the depth of the nesting
+        $content_end = isset($length) ? $encoded_pos + $length : $end;
         $headercontent = substr($encoded, $old_encoded_pos, $current['headerlength']);
 
         // at this point $length can be overwritten. it's only accurate for definite length things as is
@@ -367,15 +448,18 @@ abstract class ASN1
                     'constant' => $tag,
                     'content'  => $constructed ?
                         new Constructed(
-                            $content,
+                            $encoded,
                             $class,
                             $tag,
                             $start,
                             0,
                             $current['headerlength'],
                             $headercontent,
+                            !isset($length),
+                            $encoded_pos,
+                            $content_end
                         ) :
-                        $content,
+                        substr($encoded, $encoded_pos, $length),
                     'length'   => $length,
                 ] + $current;
         }
@@ -398,23 +482,28 @@ abstract class ASN1
                     if (!self::$blobsOnBadDecodes) {
                         throw new UnexpectedValueException("Tag #$tag should not have the constructed bit set");
                     }
-                    return $current + ['content' => new MalformedData($headercontent . $content)];
+                    return $current + ['content' => new MalformedData($headercontent . substr($encoded, $encoded_pos, $content_end - $encoded_pos))];
             }
             return $current + ['content' => new Constructed(
-                $content,
+                $encoded,
                 $class,
                 $tag,
                 $start,
                 $encoded_pos,
                 $current['headerlength'],
-                $headercontent
+                $headercontent,
+                !isset($length),
+                $encoded_pos,
+                $content_end
             )];
         }
+
+        $content = substr($encoded, $encoded_pos, $length);
 
         // decode UNIVERSAL tags
         switch ($tag) {
             case self::TYPE_BOOLEAN:
-                if (strlen($content) != 1) {
+                if (strlen($content) !== 1) {
                     // paragraph 8.2.1
                     if (!self::$blobsOnBadDecodes) {
                         // paragraph 8.8.2
@@ -430,7 +519,6 @@ abstract class ASN1
                 $current['content'] = new Integer($content, -256);
                 break;
             case self::TYPE_REAL: // not currently supported
-                //throw new UnsupportedValueException('Real numbers are not supported');
                 $current['content'] = new Element($headercontent . $content);
                 break;
             case self::TYPE_BIT_STRING:
@@ -465,9 +553,7 @@ abstract class ASN1
                     if (strlen($content) > 128) {
                         throw new ResourceLimitException('Object Identifier size is limited to 128 bytes');
                     }
-                    if (ord($content[-1]) & 0x80) {
-                        throw new UnexpectedValueException('OID is malformed');
-                    }
+                    self::checkOIDEncoding($content);
                 } catch (\Exception $e) {
                     if (!self::$blobsOnBadDecodes) {
                         throw $e;
@@ -514,6 +600,9 @@ abstract class ASN1
             case self::TYPE_BMP_STRING:
                 $current['content'] = new BMPString($content);
                 break;
+            case self::TYPE_UNIVERSAL_STRING:
+                $current['content'] = new UniversalString($content);
+                break;
             case self::TYPE_UTC_TIME:
             case self::TYPE_GENERALIZED_TIME:
                 try {
@@ -523,7 +612,7 @@ abstract class ASN1
                 }
                 break;
             default:
-                if ($tag === 0 && $length === 0) {
+                if (substr($encoded, $old_encoded_pos, $current['headerlength']) === "\0\0") {
                     throw new EOCException('End-of-content (indefinite form) tag encountered');
                 }
                 throw new UnexpectedValueException("An unknown tag ($tag) was encountered");
@@ -536,20 +625,44 @@ abstract class ASN1
             'content' => $content,
         ] + $current);
 
-        //$start += $length;
-
         return $current;
     }
 
     /**
      * ASN.1 Map for CHOICE type
+     *
+     * @param array{
+     *     start: int,
+     *     headerlength: int,
+     *     length?: ?int,
+     *     type: int,
+     *     constant?: int,
+     *     content: Element|BaseType|string,
+     *     actuallength?: int,
+     * } $decoded
+     * @param array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * } $mapping
+     * @param array<string, callable|array<string, mixed>> $rules
      */
     private static function mapChoice(array $decoded, array $mapping, array $rules = []): Choice
     {
         foreach ($mapping['children'] as $key => $option) {
             switch (true) {
                 case isset($option['constant']) && isset($decoded['constant']) && $option['constant'] == $decoded['constant']:
-                case !isset($option['constant']) && $option['type'] == $decoded['type']:
+                // a tagged element's 'type' is its class, which must not match a universal type
+                case !isset($option['constant']) && !isset($decoded['constant']) && $option['type'] == $decoded['type']:
                     return new Choice($key, self::map($decoded, $option, $rules[$key] ?? []));
             }
         }
@@ -557,16 +670,78 @@ abstract class ASN1
     }
 
     /**
+     * ASN.1 Map for SEQUENCEs and SETs
+     *
+     * With blobs on bad decodes enabled map() can return MalformedData for a malformed SEQUENCE or SET. That's
+     * useful for elements nested inside an otherwise valid structure but not when the structure itself is malformed.
+     *
+     * @param array{
+     *     start: int,
+     *     headerlength: int,
+     *     length?: ?int,
+     *     type: int,
+     *     constant?: int,
+     *     content: Element|BaseType|string,
+     *     actuallength?: int,
+     * } $decoded
+     * @param array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * } $mapping
+     * @param array<string, callable|array<string, mixed>> $rules
+     */
+    public static function mapConstructed(array $decoded, array $mapping, array $rules = []): Constructed
+    {
+        $result = self::map($decoded, $mapping, $rules);
+        if (!$result instanceof Constructed) {
+            throw new UnexpectedValueException('Expected a SEQUENCE or SET');
+        }
+        return $result;
+    }
+
+    /**
      * ASN.1 Map
      *
      * Provides an ASN.1 semantic mapping ($mapping) from a parsed BER-encoding to a human readable format.
+     *
+     * @param array{
+     *     start: int,
+     *     headerlength: int,
+     *     length?: ?int,
+     *     type: int,
+     *     constant?: int,
+     *     content: Element|BaseType|string,
+     *     actuallength?: int,
+     * } $decoded
+     * @param array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * } $mapping
+     * @param array<string, callable|array<string, mixed>> $rules
+     * @return ($mapping is array{type: self::TYPE_CHOICE, ...} ? Choice : Element|BaseType)
      */
     public static function map(array $decoded, array $mapping, array $rules = []): Element|BaseType
     {
-        //if (isset($mapping['decoder'])) {
-        //    return $mapping['decoder']($decoded['content']);
-        //}
-
         if ($decoded['content'] instanceof OID) {
             "$decoded[content]"; // force the OID to be decoded
         }
@@ -578,7 +753,7 @@ abstract class ASN1
             $decoded = ASN1::decodeBER($decoded['content']->getEncodedWithoutHeader());
         }
 
-        if (isset($decoded['content']) && $decoded['content'] instanceof Constructed) {
+        if ($decoded['content'] instanceof Constructed) {
             switch ($mapping['type']) {
                 case self::TYPE_CHOICE:
                     return self::mapChoice($decoded, $mapping, $rules);
@@ -609,13 +784,14 @@ abstract class ASN1
             return isset($mapping['mapping']) ? self::applyMap($temp['content'], $mapping['mapping']) : $temp['content'];
         }
 
-        if ($decoded['type'] == $mapping['type']) {
+        if (!isset($decoded['constant']) && $decoded['type'] == $mapping['type']) {
             return isset($mapping['mapping']) ? self::applyMap($decoded['content'], $mapping['mapping']) : $decoded['content'];
         }
 
         // if $decoded['type'] and $mapping['type'] are both strings, but different types of strings,
         // let it through
         switch (true) {
+            case isset($decoded['constant']):
             case $decoded['type'] < 18: // self::TYPE_NUMERIC_STRING == 18
             case $decoded['type'] > 30: // self::TYPE_BMP_STRING == 30
             case $mapping['type'] < 18:
@@ -625,15 +801,39 @@ abstract class ASN1
                 return $decoded['content'];
         }
 
-        throw new UnexpectedValueException(
-            'Unable to perform mapping - found ' .
-            self::convertTypeConstantToString($decoded['type']) .
-            ' - expected ' .
-            self::convertTypeConstantToString($mapping['type'])
-        );
+        $message = 'Unable to perform mapping - found ';
+        if (!isset($decoded['constant'])) {
+            $message .= self::convertTypeConstantToString($decoded['type']);
+        } else {
+            // @phpstan-ignore match.unhandled (A tag with a constant has a non-universal class, which these arms cover.)
+            $message .= match ($decoded['type']) {
+                self::CLASS_APPLICATION => 'application',
+                self::CLASS_PRIVATE => 'private',
+                self::CLASS_CONTEXT_SPECIFIC => 'context specific'
+            };
+            $message .= ' tag with a constant of ' . $decoded['constant'];
+        }
+        $message .= ' expected ';
+        if (!isset($mapping['constant'])) {
+            $message .= self::convertTypeConstantToString($mapping['type']);
+        } else {
+            if (isset($mapping['class'])) {
+                // @phpstan-ignore match.unhandled (Maps only use these three classes.)
+                $message .= match ($mapping['class']) {
+                    self::CLASS_APPLICATION => 'application tag',
+                    self::CLASS_PRIVATE => 'private tag',
+                    self::CLASS_CONTEXT_SPECIFIC => 'context specific'
+                };
+            }
+            $message .= ' with a constant of ' . $mapping['constant'];
+        }
+        throw new UnexpectedValueException($message);
     }
 
-    private static function applyMap(Integer|BitString $content, array $mapping): Integer|BitString
+    /**
+     * @param array<int, string> $mapping
+     */
+    private static function applyMap(Element|BaseType $content, array $mapping): Element|BaseType
     {
         switch ($content::class) {
             case Integer::class:
@@ -648,6 +848,9 @@ abstract class ASN1
                 break;
             case BitString::class:
                 $raw = (string) $content;
+                if ($raw === '') {
+                    throw new UnexpectedValueException('A BIT STRING needs at least the unused-bits octet');
+                }
                 $offset = ord($raw[0]);
                 $size = (strlen($raw) - 1) * 8 - $offset;
                 /*
@@ -658,13 +861,17 @@ abstract class ASN1
                     therefore ensure that different semantics are not associated with such values which differ only in the number of trailing
                     0 bits."
                 */
-                $bits = count($mapping) == $size ? [] : array_fill(0, count($mapping) - $size, false);
+                $bits = count($mapping) <= $size ? [] : array_fill(0, count($mapping) - $size, false);
                 for ($i = strlen($raw) - 1; $i > 0; $i--) {
                     $current = ord($raw[$i]);
                     for ($j = $offset; $j < 8; $j++) {
                         $bits[] = (bool) ($current & (1 << $j));
                     }
                     $offset = 0;
+                }
+                // bits past the named ones: BER allows trailing zero bits, and unknown bits are ignored
+                if ($size > count($mapping)) {
+                    $bits = array_slice($bits, $size - count($mapping));
                 }
                 $values = [];
                 $map = array_reverse($mapping);
@@ -679,11 +886,7 @@ abstract class ASN1
     }
 
     /**
-     * Use Encoded Cache
-     *
      * The encoded cache is only used when encoding ASN.1 stuff
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function useEncodedCache(): void
     {
@@ -691,11 +894,7 @@ abstract class ASN1
     }
 
     /**
-     * Ignore Encoded Cache
-     *
      * The encoded cache is only used when encoding ASN.1 stuff
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function ignoreEncodedCache(): void
     {
@@ -703,8 +902,6 @@ abstract class ASN1
     }
 
     /**
-     * Disable Cache Invalidation
-     *
      * X.509 extensions are stored as octet strings but phpseclib decodes those based on the extension name.
      * This re-assignment would normally invalidate the cache.
      */
@@ -714,8 +911,6 @@ abstract class ASN1
     }
 
     /**
-     * Enable Cache Invalidation
-     *
      * If you change (for example) the certificate start date the cache'd data should be invalidated for that and for
      * everything up the chain
      */
@@ -755,6 +950,21 @@ abstract class ASN1
      *
      * $source can be Element|BaseType|BigInteger|string|array|int|float|bool|null
      * and by array that means any of the non-array types in any combination.
+     *
+     * @param array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * } $mapping
      */
     public static function encodeDER(mixed $source, array $mapping): string
     {
@@ -766,6 +976,21 @@ abstract class ASN1
      *
      * $source can be Element|BaseType|BigInteger|string|array|int|float|bool|null
      * and by array that means any of the non-array types in any combination.
+     *
+     * @param array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * } $mapping
      */
     private static function encode_der(mixed $source, array $mapping, string|int|null $idx = null): string
     {
@@ -781,13 +1006,36 @@ abstract class ASN1
         }
 
         if ($source instanceof BaseType && (self::$useEncodedCache || $source->isCacheForced()) && $source->hasEncoded()) {
-            return $source->hasWrapping() ? $source->getEncodedWithWrapping() : $source->getEncoded();
+            if ($source->hasWrapping()) {
+                return $source->getEncodedWithWrapping();
+            }
+            $encoded = $source->getEncoded();
+            // a Choice's cached encoding is that of its value, without the tag of the CHOICE option it was
+            // decoded from (eg. a dNSName's IA5String is cached with 16, not with 82, and a directoryName
+            // is cached without the A4 around it), so that's added the same way the TYPE_CHOICE code
+            // below does it
+            if ($source instanceof Choice && strlen($encoded)) {
+                $child = $mapping['children'][$source->index] ?? null;
+                if (isset($child['constant'])) {
+                    if (isset($child['explicit']) || $child['type'] == self::TYPE_CHOICE) {
+                        $encoded = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | 0x20 | $child['constant']) . self::encodeLength(strlen($encoded)) . $encoded;
+                    } else {
+                        $encoded[0] = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | (ord($encoded[0]) & 0x20) | $child['constant']);
+                    }
+                }
+                if (isset($mapping['cast'])) {
+                    $encoded[0] = chr(($mapping['class'] << 6) | (ord($encoded[0]) & 0x20) | $mapping['cast']);
+                }
+            }
+            return $encoded;
+        }
+
+        if ($source instanceof Choice && $mapping['type'] != self::TYPE_CHOICE) {
+            $location = implode('/', array_merge(self::$location, isset($idx) ? [$idx] : []));
+            throw new UnexpectedValueException('Choice objects can only be encoded with CHOICE mappings' . (strlen($location) ? " ($location)" : ''));
         }
 
         // do not encode (implicitly optional) fields with value set to default
-        //if (isset($mapping['default']) && $source === $mapping['default']) {
-        //    return '';
-        //}
         if (isset($mapping['default'])) {
             switch (true) {
                 case $source === $mapping['default']:
@@ -873,7 +1121,7 @@ abstract class ASN1
                                 while ($constant > 0) {
                                     $subtagvalue = $constant & 0x7F;
                                     $subtag = (chr(0x80 | $subtagvalue)) . $subtag;
-                                    $constant = $constant >> 7;
+                                    $constant >>= 7;
                                 }
                                 $subtag[-1] = $subtag[-1] & chr(0x7F);
                                 $subtag = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | 0x20 | 0x1F) . $subtag;
@@ -909,7 +1157,7 @@ abstract class ASN1
                             $subtag = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | 0x20 | $child['constant']);
                             $temp = $subtag . self::encodeLength(strlen($temp)) . $temp;
                         } else {
-                            $subtag = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | (ord($temp[0]) & 0x20) | $child['constant']);
+                            $subtag = chr((self::CLASS_CONTEXT_SPECIFIC << 6) | ($tag & 0x20) | $child['constant']);
                             $temp = $subtag . substr($temp, 1);
                         }
                     }
@@ -963,7 +1211,7 @@ abstract class ASN1
             case self::TYPE_UTC_TIME:
             case self::TYPE_GENERALIZED_TIME:
                 if (!is_string($source) && !$source instanceof \DateTimeInterface) {
-                    $type = is_object($source) ? $source::class : gettype($source);
+                    $type = get_debug_type($source);
                     throw new UnexpectedValueException(implode('/', self::$location) . " should be either a string or an instance of DateTimeInterface - $type given");
                 }
                 if ($tag === self::TYPE_UTC_TIME) {
@@ -978,7 +1226,7 @@ abstract class ASN1
                 $format = $tag === self::TYPE_UTC_TIME ? 'y' : 'Y';
                 $format .= 'mdHis';
                 // if $source does _not_ include timezone information within it then assume that the timezone is GMT
-                $date = is_string($source) ? new \DateTime($source, new \DateTimeZone('GMT')) : clone $source;
+                $date = is_string($source) ? new \DateTime($source, new \DateTimeZone('GMT')) : \DateTime::createFromInterface($source);
                 // if $source _does_ include timezone information within it then convert the time to GMT
                 $date->setTimezone(new \DateTimeZone('GMT'));
                 $value = $date->format($format) . 'Z';
@@ -994,7 +1242,7 @@ abstract class ASN1
                     }
                     if (!is_array($source)) {
                         if (!is_string($source)) {
-                            $type = is_object($source) ? $source::class : gettype($source);
+                            $type = get_debug_type($source);
                             throw new UnexpectedValueException(implode('/', self::$location) . " should be either a string, an array or an instance of BitString - $type provided");
                         }
                         $value = $source;
@@ -1031,7 +1279,7 @@ abstract class ASN1
                     break;
                 }
                 if (!is_string($source) && !$source instanceof BitString) {
-                    $type = is_object($source) ? $source::class : gettype($source);
+                    $type = get_debug_type($source);
                     throw new UnexpectedValueException(implode('/', self::$location) . " should be either a string or an instance of BitString - $type provided");
                 }
                 $value = (string) $source;
@@ -1042,7 +1290,7 @@ abstract class ASN1
 
                    -- http://www.itu.int/ITU-T/studygroups/com17/languages/X.690-0207.pdf#page=16 */
                 if (!Strings::is_stringable($source)) {
-                    $type = is_object($source) ? $source::class : gettype($source);
+                    $type = get_debug_type($source);
                     throw new UnexpectedValueException(implode('/', self::$location) . " (a $type) could not be converted to a string");
                 }
                 $value = (string) $source;
@@ -1056,22 +1304,16 @@ abstract class ASN1
                     array_pop(self::$location);
                 }
 
-                switch (true) {
-                    case $source instanceof BaseType && $source->hasTypeID():
-                        return self::encode_der($source, ['type' => $source->getTypeID()] + $mapping, null);
-                    case !isset($source):
-                        return self::encode_der(null, ['type' => self::TYPE_NULL] + $mapping, null);
-                    case is_int($source):
-                    case $source instanceof BigInteger:
-                        return self::encode_der($source, ['type' => self::TYPE_INTEGER] + $mapping, null);
-                    case is_float($source):
-                        return self::encode_der($source, ['type' => self::TYPE_REAL] + $mapping, null);
-                    case is_bool($source):
-                        return self::encode_der($source, ['type' => self::TYPE_BOOLEAN] + $mapping, null);
-                    case is_string($source):
-                        return self::encode_der($source, ['type' => self::TYPE_UTF8_STRING] + $mapping, null);
-                }
-                throw new UnexpectedValueException('Please choose a primitive type or create an ASN1Element for ' . implode('/', $loc));
+                return match (true) {
+                    // @phpstan-ignore method.notFound (Choice, the only BaseType without getTypeID(), is rejected above)
+                    $source instanceof BaseType && $source->hasTypeID() => self::encode_der($source, ['type' => $source->getTypeID()] + $mapping, null),
+                    !isset($source) => self::encode_der(null, ['type' => self::TYPE_NULL] + $mapping, null),
+                    is_int($source), $source instanceof BigInteger => self::encode_der($source, ['type' => self::TYPE_INTEGER] + $mapping, null),
+                    is_float($source) => self::encode_der($source, ['type' => self::TYPE_REAL] + $mapping, null),
+                    is_bool($source) => self::encode_der($source, ['type' => self::TYPE_BOOLEAN] + $mapping, null),
+                    is_string($source) => self::encode_der($source, ['type' => self::TYPE_UTF8_STRING] + $mapping, null),
+                    default => throw new UnexpectedValueException('Please choose a primitive type or create an ASN1Element for ' . implode('/', $loc)),
+                };
             case self::TYPE_NULL:
                 $value = '';
                 break;
@@ -1086,7 +1328,7 @@ abstract class ASN1
             case self::TYPE_VIDEOTEX_STRING:
             case self::TYPE_GRAPHIC_STRING:
             case self::TYPE_GENERAL_STRING:
-                if ($source instanceof BaseType && $source->hasTypeID() && $source->getTypeID() != $tag) {
+                if ($source instanceof BaseType && $source->hasTypeID() && $source->getTypeID() != $tag) { // @phpstan-ignore method.notFound (Choice, the only BaseType without getTypeID(), is rejected above)
                     throw new UnexpectedValueException('Object type does not match the expected type for ' . implode('/', self::$location));
                 }
                 $value = (string) $source;
@@ -1113,7 +1355,7 @@ abstract class ASN1
                 $value = chr($tag) . self::encodeLength(strlen($value)) . $value;
                 $tag = ($mapping['class'] << 6) | 0x20 | $mapping['cast'];
             } else {
-                $tag = ($mapping['class'] << 6) | (ord($temp[0]) & 0x20) | $mapping['cast'];
+                $tag = ($mapping['class'] << 6) | ($tag & 0x20) | $mapping['cast'];
             }
         }
 
@@ -1124,21 +1366,6 @@ abstract class ASN1
         }
 
         return $header . $value;
-    }
-
-    /** @psalm-suppress PossiblyUnusedMethod */
-    public static function enable64BitOIDHandling(): void
-    {
-        if (PHP_INT_SIZE === 4) {
-            throw new BadConfigurationException('64-bit OID handling is unavailable on 32-bit PHP installs');
-        }
-        self::$use64BitOIDHandling = true;
-    }
-
-    /** @psalm-suppress PossiblyUnusedMethod */
-    public static function disable64BitOIDHandling(): void
-    {
-        self::$use64BitOIDHandling = false;
     }
 
     /**
@@ -1155,79 +1382,38 @@ abstract class ASN1
             $eighty = new BigInteger(80);
         }
 
-        if (!isset(self::$use64BitOIDHandling)) {
-            self::$use64BitOIDHandling = PHP_INT_SIZE === 8;
-        }
-
         $oid = [];
-        $pos = 0;
-        $len = strlen($content);
 
-        // see https://github.com/openjdk/jdk/blob/2deb318c9f047ec5a4b160d66a4b52f93688ec42/src/java.base/share/classes/sun/security/util/ObjectIdentifier.java#L55
-        if ($len > 128) {
-            throw new ResourceLimitException('Object Identifier size is limited to 128 bytes');
-        }
+        self::checkOIDEncoding($content);
 
-        if (ord($content[-1]) & 0x80) {
-            throw new UnexpectedValueException('OID is malformed');
-        }
+        $arcs = preg_split('#([\x80-\xFF]*[\x00-\x7F])#', $content, flags: PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+        foreach ($arcs as $arc) {
+            /*
+              "The subidentifier shall be encoded in the fewest possible octets, that is, the leading octet of the subidentifier
+               shall not have the value \x80"
 
-        $n = new BigInteger();
-        $subn = $numBytes = 0;
-        if (self::$use64BitOIDHandling) {
-            $prefix = '';
-            while ($pos < $len) {
-                $temp = ord($content[$pos++]);
-                $subn <<= 7;
-                $subn |= ($temp & 0x7F);
-                $numBytes++;
-                $endByte = ~$temp & 0x80;
-                if ($numBytes === PHP_INT_SIZE) {
-                    // the idea here is that if we have 8 bytes then we have 8 bits that we need to throw away. those
-                    // 8 bits form 1 byte and the remaining bits form 7 bytes. since we've already compacted the 64 bits
-                    // down to 56 bits (7 bytes) we can just throw away the most significant byte, hence the substring.
-                    // at this point, appending to the string we've been building up is basically the same as left
-                    // shifting that string by 56 bits and then doing a bitwise OR with our new 56-bit integer
-
-                    // this trick doesn't work on 32-bit systems because on a 32-bit system you'd have 4 bytes and 4 bits
-                    // that need to be thrown away. the problem with that being that you can't simply throw away 4 bits
-                    // by doing a substring.
-                    $prefix .= substr(pack('J', $subn), 1);
-                    $subn = $numBytes = 0;
-                    if ($endByte) {
-                        $oid[] = new BigInteger($prefix, 256);
-                        $prefix = '';
-                    }
-                } elseif ($endByte) {
-                    if (strlen($prefix)) {
-                        $arc = new BigInteger($prefix, 256);
-                        $arc = $arc->bitwise_leftShift($numBytes * 7);
-                        $oid[] = $arc->bitwise_or(new BigInteger($subn));
-                        $prefix = '';
-                    } else {
-                        $oid[] = new BigInteger($subn);
-                    }
-                    $subn = $numBytes = 0;
-                }
+              -- https://www.itu.int/ITU-T/studygroups/com17/languages/X.690-0207.pdf#page=22
+            */
+            if ($arc[0] === "\x80") {
+                throw new UnexpectedValueException('OID subidentifier has a leading 0x80 octet');
             }
-        } else {
-            while ($pos < $len) {
-                $temp = ord($content[$pos++]);
-                $subn <<= 7;
-                $subn |= ($temp & 0x7F);
-                $numBytes++;
-                $endByte = ~$temp & 0x80;
-                if ($numBytes === PHP_INT_SIZE || $endByte) {
-                    $n = $n->bitwise_leftShift($numBytes * 7);
-                    $n = $n->bitwise_or(new BigInteger($subn));
-                    $subn = $numBytes = 0;
-                    if ($endByte) {
-                        $oid[] = $n;
-                        $n = new BigInteger();
-                    }
-                }
+            $arc = str_pad($arc, (strlen($arc) + 7) & ~7, "\0", STR_PAD_LEFT);
+            $arr = str_split($arc, 8);
+            $new = '';
+            foreach ($arr as $part) {
+                $part &= "\x7F\x7F\x7F\x7F\x7F\x7F\x7F\x7F";
+                $bytes = array_map(ord(...), str_split($part));
+                $new .= chr((($bytes[0] << 1) | ($bytes[1] >> 6)) & 0xFF) .
+                    chr((($bytes[1] << 2) | ($bytes[2] >> 5)) & 0xFF) .
+                    chr((($bytes[2] << 3) | ($bytes[3] >> 4)) & 0xFF) .
+                    chr((($bytes[3] << 4) | ($bytes[4] >> 3)) & 0xFF) .
+                    chr((($bytes[4] << 5) | ($bytes[5] >> 2)) & 0xFF) .
+                    chr((($bytes[5] << 6) | ($bytes[6] >> 1)) & 0xFF) .
+                    chr((($bytes[6] << 7) |  $bytes[7]) & 0xFF);
             }
+            $oid[] = new BigInteger($new, 256);
         }
+
         $part1 = array_shift($oid);
         $first = floor(ord($content[0]) / 40);
         /*
@@ -1245,6 +1431,28 @@ abstract class ASN1
         }
 
         return new OID(implode('.', $oid));
+    }
+
+    /**
+     * X.690 8.19: at least one subidentifier, each ending in an octet with bit 8 clear and
+     * none starting with 0x80 (a subidentifier is encoded in as few octets as possible)
+     */
+    private static function checkOIDEncoding(string $content): void
+    {
+        $len = strlen($content);
+
+        // see https://github.com/openjdk/jdk/blob/2deb318c9f047ec5a4b160d66a4b52f93688ec42/src/java.base/share/classes/sun/security/util/ObjectIdentifier.java#L55
+        if ($len > 128) {
+            throw new ResourceLimitException('Object Identifier size is limited to 128 bytes');
+        }
+
+        if (!$len) {
+            throw new UnexpectedValueException('OID is empty');
+        }
+
+        if (ord($content[-1]) & 0x80) {
+            throw new UnexpectedValueException('OID is malformed');
+        }
     }
 
     /**
@@ -1328,7 +1536,17 @@ abstract class ASN1
 
         $format = 'YmdHis';
 
-        if ($tag == self::TYPE_UTC_TIME) {
+        // DateTime::createFromFormat skips non-digits in front of numbers and rolls
+        // out-of-range fields over (month 13, Feb 30, 24:00, :60), so check the form here
+        // and its warnings below
+        $pattern = $tag === self::TYPE_UTC_TIME ?
+            '#^\d{10}(?:\d{2})?(?:Z|[+-](\d\d)(\d\d))?$#D' :
+            '#^\d{14}(?:\.\d{1,6})?(?:Z|[+-](\d\d)(\d\d))?$#D';
+        if (!preg_match($pattern, $content, $m) || (isset($m[1]) && ($m[1] > 23 || $m[2] > 59))) {
+            throw new UnexpectedValueException('Malformed time');
+        }
+
+        if ($tag === self::TYPE_UTC_TIME) {
             // https://www.itu.int/ITU-T/studygroups/com17/languages/X.690-0207.pdf#page=28 says "the seconds
             // element shall always be present" but none-the-less I've seen X509 certs where it isn't and if the
             // browsers parse it phpseclib ought to too
@@ -1341,7 +1559,7 @@ abstract class ASN1
             $format .= '.u';
         }
 
-        if ($content[-1] == 'Z') {
+        if ($content[-1] === 'Z') {
             $content = substr($content, 0, -1) . '+0000';
         }
 
@@ -1349,11 +1567,12 @@ abstract class ASN1
             $format .= 'O';
         }
 
-        $result = $tag == self::TYPE_UTC_TIME ?
+        $result = $tag === self::TYPE_UTC_TIME ?
             UTCTime::createFromFormat($format, $content) :
             GeneralizedTime::createFromFormat($format, $content);
 
-        if ($result === false) {
+        $errors = \DateTime::getLastErrors();
+        if ($result === false || ($errors !== false && ($errors['warning_count'] || $errors['error_count']))) {
             throw new UnexpectedValueException('Unable to parse date time');
         }
 
@@ -1361,10 +1580,10 @@ abstract class ASN1
     }
 
     /**
-     * Load OIDs
-     *
      * Load the relevant OIDs for a particular ASN.1 semantic mapping.
      * Previously loaded OIDs are retained.
+     *
+     * @param array<string, string>|string $oids
      */
     public static function loadOIDs(array|string $oids): void
     {
@@ -1381,20 +1600,17 @@ abstract class ASN1
         self::$oids = array_flip(self::$reverseOIDs);
     }
 
-    /**
-     * Load All OIDs
-     */
     private static function loadAllOIDs(): void
     {
         if (self::$allOIDsLoaded) {
             return;
         }
         foreach (new \DirectoryIterator(__DIR__ . '/ASN1/OIDs/') as $file) {
-            if ($file->getExtension() != 'php') {
+            if ($file->getExtension() !== 'php') {
                 continue;
             }
             $name = $file->getBasename('.php');
-            if ($name[0] == '.') {
+            if ($name[0] === '.') {
                 continue;
             }
             self::loadOIDs($name);
@@ -1406,8 +1622,13 @@ abstract class ASN1
      */
     public static function extractBER(string $str): string
     {
+        // DER and BER can hold bytes that look like PEM, but PEM has no control characters besides whitespace
+        if (preg_match('#[\x00-\x08\x0B\x0C\x0E-\x1F]#', $str)) {
+            return $str;
+        }
+
         /* X.509 certs are assumed to be base64 encoded but sometimes they'll have additional things in them
-         * above and beyond the ceritificate.
+         * above and beyond the certificate.
          * ie. some may have the following preceding the -----BEGIN CERTIFICATE----- line:
          *
          * Bag Attributes
@@ -1415,16 +1636,18 @@ abstract class ASN1
          * subject=/O=organization/OU=org unit/CN=common name
          * issuer=/O=organization/CN=common name
          */
+        // a match always starts at the first dash of a run, so the (?<!-)s below don't change what's removed;
+        // they stop PCRE from trying every other dash too, which takes quadratic time on PHP < 7.2 or without PCRE's JIT
         if (strlen($str) > ini_get('pcre.backtrack_limit')) {
             $temp = $str;
         } else {
             $temp = preg_replace('#.*?^-+[^-]+-+[\r\n ]*$#ms', '', $str, 1);
-            $temp = preg_replace('#-+END.*[\r\n ]*.*#ms', '', $temp, 1);
+            $temp = preg_replace('#(?<!-)-+END.*[\r\n ]*.*#ms', '', $temp, 1);
         }
         // remove new lines
         $temp = str_replace(["\r", "\n", ' '], '', $temp);
         // remove the -----BEGIN CERTIFICATE----- and -----END CERTIFICATE----- stuff
-        $temp = preg_replace('#^-+[^-]+-+|-+[^-]+-+$#', '', $temp);
+        $temp = preg_replace('#^-+[^-]+-+|(?<!-)-+[^-]+-+$#', '', $temp);
         return preg_match('#^[a-zA-Z\d/+]*={0,2}$#', $temp) ? Strings::base64_decode($temp) : $str;
     }
 
@@ -1452,7 +1675,7 @@ abstract class ASN1
      * of phpseclib may not be unmapped in the next version, so apps that are looking at this OID may not be able
      * to work from version to version.
      *
-     * This method will return the OID if a name is passed to it and if no mapping is avialable it'll assume that
+     * This method will return the OID if a name is passed to it and if no mapping is available it'll assume that
      * what's being passed to it already is an OID and return that instead. A few examples.
      *
      * getOID('2.16.840.1.101.3.4.2.1') == '2.16.840.1.101.3.4.2.1'
@@ -1470,7 +1693,7 @@ abstract class ASN1
     /**
      * Returns the name corresponding to an OID
      *
-     * This method will return the name if an OID is passed to it and if no mapping is avialable it'll assume that
+     * This method will return the name if an OID is passed to it and if no mapping is available it'll assume that
      * what's being passed to it already is a name and will return that instead. A few examples.
      *
      * getOID('2.16.840.1.101.3.4.2.1') == 'id-sha256'
@@ -1487,8 +1710,6 @@ abstract class ASN1
 
     /**
      * Extracts the V part of a TLV DER / BER encoded string
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public static function extractValue(string $encoded): string
     {
@@ -1498,6 +1719,9 @@ abstract class ASN1
         return substr($encoded, $offset, $length);
     }
 
+    /**
+     * @return array{generalTime: GeneralizedTime}|array{utcTime: UTCTime}
+     */
     public static function formatTime(\DateTimeInterface|string $date): array
     {
         if ($date instanceof GeneralizedTime) {
@@ -1506,11 +1730,16 @@ abstract class ASN1
         if ($date instanceof UTCTime) {
             return ['utcTime' => $date];
         }
-        if ($date instanceof \DateTimeInterface) {
-            return ['utcTime' => UTCTime::createFromInterface($date)];
+        if (!$date instanceof \DateTimeInterface) {
+            $date = new UTCTime($date, new \DateTimeZone(@date_default_timezone_get()));
         }
-        $date = new UTCTime($date, new \DateTimeZone(@date_default_timezone_get()));
-        return ['utcTime' => $date];
+        //RFC 5280 section 4.1.2.5: dates through 2049 are UTCTime, dates in 2050 and later are
+        //GeneralizedTime, which is the only one of the two that can represent those years
+        $year = (int) $date->format('Y');
+        if ($year >= 2050 || $year < 1950) {
+            return ['generalTime' => GeneralizedTime::createFromInterface($date)];
+        }
+        return ['utcTime' => UTCTime::createFromInterface($date)];
     }
 
     public static function convertTypeConstantToString(int $type): string
@@ -1553,35 +1782,20 @@ abstract class ASN1
         return self::$recursionDepth;
     }
 
-    public static function convertToPrimitive(BaseType|PublicKey|X509|CRL $value): string|null|bool
+    /**
+     * Turn a decoded value into a PHP scalar (or an array of them)
+     *
+     * A CHOICE or an ANY can hold a raw Element, a string, or an array that a rule
+     * produced, as well as a BaseType. Rules also turn elements into public keys,
+     * certificates and CRLs, which are converted to their string form.
+     */
+    public static function convertToPrimitive(Element|BaseType|PublicKey|X509|CRL $value): string|bool|null
     {
         return match ($value::class) {
             ExplicitNull::class => null,
-            Boolean::class => $value->value,
+            Boolean::class, Element::class => $value->value,
+            /** @var \Stringable $value */
             default => (string) $value
         };
     }
-
-    /*
-    public static function decodeIP(string $val): string|array
-    {
-        switch (strlen($val)) {
-            // this is the format that should be used 99% of the time per
-            // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.6
-            case 4:  // IPv4
-            case 16: // IPv6
-                return inet_ntop($val);
-            // in theory the following should only be encountered name constraints per
-            // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.10
-            // in practice there's not an easy way to know which is which
-            case 8:  // IPv4
-            case 32: // IPv6
-                $size = strlen($val) >> 1;
-                $mask = substr($val, $size);
-                $ip = substr($val, 0, $size);
-                return [inet_ntop($ip), inet_ntop($mask)];
-        }
-        throw new UnexpectedValueException('An invalid IP address was encountered');
-    }
-    */
 }

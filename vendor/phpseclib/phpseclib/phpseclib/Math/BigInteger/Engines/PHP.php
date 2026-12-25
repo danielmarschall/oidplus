@@ -16,13 +16,53 @@ declare(strict_types=1);
 namespace phpseclib4\Math\BigInteger\Engines;
 
 use phpseclib4\Common\Functions\Strings;
-use phpseclib4\Exception\{BadConfigurationException, InvalidArgumentException};
+use phpseclib4\Exception\{
+    BadConfigurationException,
+    DivisionByZeroException,
+    InvalidArgumentException
+};
+use phpseclib4\Math\BigInteger\Engines\PHP\DefaultEngine;
+
+use function abs;
+use function array_fill;
+use function array_map;
+use function array_merge;
+use function array_pad;
+use function array_pop;
+use function array_reverse;
+use function array_slice;
+use function array_unshift;
+use function ceil;
+use function chr;
+use function count;
+use function defined;
+use function floor;
+use function function_exists;
+use function implode;
+use function intdiv;
+use function intval;
+use function log;
+use function ltrim;
+use function max;
+use function min;
+use function opcache_get_status;
+use function pack;
+use function str_pad;
+use function str_repeat;
+use function strlen;
+use function strtoupper;
+use function substr;
 
 /**
  * Pure-PHP Engine.
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
+ *
+ * @method self add(self $y)
+ * @method self subtract(self $y)
+ * @method self multiply(self $x)
+ * @method array{self, self} divide(self $y)
+ * @method ?self modInverse(self $n)
  */
 abstract class PHP extends Engine
 {
@@ -52,8 +92,6 @@ abstract class PHP extends Engine
     /**#@-*/
 
     /**
-     * Karatsuba Cutoff
-     *
      * At what point do we switch between Karatsuba multiplication and schoolbook long multiplication?
      */
     public const KARATSUBA_CUTOFF = 25;
@@ -75,20 +113,18 @@ abstract class PHP extends Engine
 
     /**
      * Holds the BigInteger's value
+     *
+     * @var string|list<int>
      */
     protected string|array $value;
 
     /**
-     * Default constructor
-     *
-     * @param mixed $x integer Base-10 number or base-$base number if $base set.
+     * @param int|string|\GMP $x integer Base-10 number or base-$base number if $base set.
      * @see parent::__construct()
      */
     public function __construct(int|string|\GMP $x = 0, int $base = 10)
     {
-        if (!isset(static::$isValidEngine[static::class])) {
-            static::$isValidEngine[static::class] = static::isValidEngine();
-        }
+        static::$isValidEngine[static::class] ??= static::isValidEngine();
         if (!static::$isValidEngine[static::class]) {
             throw new BadConfigurationException(static::class . ' is not setup correctly on this system');
         }
@@ -131,7 +167,7 @@ abstract class PHP extends Engine
                 );
                 while (strlen($x)) {
                     $temp = $temp->multiply($multiplier);
-                    $temp = $temp->add(new static($this->int2bytes((int) substr($x, 0, static::MAX10LEN)), 256));
+                    $temp = $temp->add(new static(self::int2bytes((int) substr($x, 0, static::MAX10LEN)), 256));
                     $x = substr($x, static::MAX10LEN);
                 }
 
@@ -190,7 +226,7 @@ abstract class PHP extends Engine
         }
 
         $result = $this->bitwise_small_split(8);
-        $result = implode('', array_map('chr', $result));
+        $result = implode('', array_map(chr(...), $result));
 
         return $this->precision > 0 ?
             str_pad(
@@ -204,18 +240,22 @@ abstract class PHP extends Engine
 
     /**
      * Performs addition.
+     *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
+     * @return array{list<int>, bool}
      */
     protected static function addHelper(array $x_value, bool $x_negative, array $y_value, bool $y_negative): array
     {
         $x_size = count($x_value);
         $y_size = count($y_value);
 
-        if ($x_size == 0) {
+        if ($x_size === 0) {
             return [
                 self::VALUE => $y_value,
                 self::SIGN => $y_negative,
             ];
-        } elseif ($y_size == 0) {
+        } elseif ($y_size === 0) {
             return [
                 self::VALUE => $x_value,
                 self::SIGN => $x_negative,
@@ -223,7 +263,7 @@ abstract class PHP extends Engine
         }
 
         // subtract, if appropriate
-        if ($x_negative != $y_negative) {
+        if ($x_negative !== $y_negative) {
             if ($x_value == $y_value) {
                 return [
                     self::VALUE => [],
@@ -250,7 +290,6 @@ abstract class PHP extends Engine
 
         $carry = 0;
         for ($i = 0, $j = 1; $j < $size; $i += 2, $j += 2) {
-            //$sum = $x_value[$j] * static::BASE_FULL + $x_value[$i] + $y_value[$j] * static::BASE_FULL + $y_value[$i] + $carry;
             $sum = ($x_value[$j] + $y_value[$j]) * static::BASE_FULL + $x_value[$i] + $y_value[$i] + $carry;
             $carry = $sum >= static::MAX_DIGIT2; // eg. floor($sum / 2**52); only possible values (in any base) are 0 and 1
             $sum = $carry ? $sum - static::MAX_DIGIT2 : $sum;
@@ -261,7 +300,7 @@ abstract class PHP extends Engine
             $value[$j] = $temp;
         }
 
-        if ($j == $size) { // ie. if $y_size is odd
+        if ($j === $size) { // ie. if $y_size is odd
             $sum = $x_value[$i] + $y_value[$i] + $carry;
             $carry = $sum >= static::BASE_FULL;
             $value[$i] = $carry ? $sum - static::BASE_FULL : $sum;
@@ -283,18 +322,22 @@ abstract class PHP extends Engine
 
     /**
      * Performs subtraction.
+     *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
+     * @return array{list<int>, bool}
      */
     protected static function subtractHelper(array $x_value, bool $x_negative, array $y_value, bool $y_negative): array
     {
         $x_size = count($x_value);
         $y_size = count($y_value);
 
-        if ($x_size == 0) {
+        if ($x_size === 0) {
             return [
                 self::VALUE => $y_value,
                 self::SIGN => !$y_negative,
             ];
-        } elseif ($y_size == 0) {
+        } elseif ($y_size === 0) {
             return [
                 self::VALUE => $x_value,
                 self::SIGN => $x_negative,
@@ -302,7 +345,7 @@ abstract class PHP extends Engine
         }
 
         // add, if appropriate (ie. -$x - +$y or +$x - -$y)
-        if ($x_negative != $y_negative) {
+        if ($x_negative !== $y_negative) {
             $temp = self::addHelper($x_value, false, $y_value, false);
             $temp[self::SIGN] = $x_negative;
 
@@ -326,7 +369,6 @@ abstract class PHP extends Engine
 
             $x_negative = !$x_negative;
 
-            //$x_size = count($x_value);
             $y_size = count($y_value);
         }
 
@@ -345,7 +387,7 @@ abstract class PHP extends Engine
             $x_value[$j] = $temp;
         }
 
-        if ($j == $y_size) { // ie. if $y_size is odd
+        if ($j === $y_size) { // ie. if $y_size is odd
             $sum = $x_value[$i] - $y_value[$i] - $carry;
             $carry = $sum < 0;
             $x_value[$i] = $carry ? $sum + static::BASE_FULL : $sum;
@@ -367,16 +409,13 @@ abstract class PHP extends Engine
 
     /**
      * Performs multiplication.
+     *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
+     * @return array{list<int>, bool}
      */
     protected static function multiplyHelper(array $x_value, bool $x_negative, array $y_value, bool $y_negative): array
     {
-        //if ( $x_value == $y_value ) {
-        //    return [
-        //        self::VALUE => self::square($x_value),
-        //        self::SIGN => $x_sign != $y_value
-        //    ];
-        //}
-
         $x_length = count($x_value);
         $y_length = count($y_value);
 
@@ -391,7 +430,7 @@ abstract class PHP extends Engine
             self::VALUE => min($x_length, $y_length) < 2 * self::KARATSUBA_CUTOFF ?
                 self::trim(self::regularMultiply($x_value, $y_value)) :
                 self::trim(self::karatsuba($x_value, $y_value)),
-            self::SIGN => $x_negative != $y_negative,
+            self::SIGN => $x_negative !== $y_negative,
         ];
     }
 
@@ -400,6 +439,10 @@ abstract class PHP extends Engine
      *
      * See {@link http://en.wikipedia.org/wiki/Karatsuba_algorithm Karatsuba algorithm} and
      * {@link http://math.libtomcrypt.com/files/tommath.pdf#page=120 MPM 5.2.3}.
+     *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
+     * @return list<int>
      */
     private static function karatsuba(array $x_value, array $y_value): array
     {
@@ -436,6 +479,10 @@ abstract class PHP extends Engine
      * Performs long multiplication on two BigIntegers
      *
      * Modeled after 'multiply' in MutableBigInteger.java.
+     *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
+     * @return list<int>
      */
     protected static function regularMultiply(array $x_value, array $y_value): array
     {
@@ -488,14 +535,20 @@ abstract class PHP extends Engine
      * same.  If the remainder would be negative, the "common residue" is equal to the sum of the remainder
      * and the divisor (basically, the "common residue" is the first positive modulo).
      *
-     * @return array{static, static}
+     * @template T of PHP
+     * @param T $y
+     * @return array{static, static|T}
      * @internal This function is based off of
      *     {@link http://www.cacr.math.uwaterloo.ca/hac/about/chap14.pdf#page=9 HAC 14.20}.
      */
     protected function divideHelper(PHP $y): array
     {
-        if (count($y->value) == 1) {
-            [$q, $r] = $this->divide_digit($this->value, $y->value[0]);
+        if (!count($y->value)) {
+            throw new DivisionByZeroException('Division by zero');
+        }
+
+        if (count($y->value) === 1) {
+            [$q, $r] = self::divide_digit($this->value, $y->value[0]);
             $quotient = new static();
             $remainder = new static();
             $quotient->value = $q;
@@ -507,7 +560,7 @@ abstract class PHP extends Engine
                 $r = $y->value[0] - $r;
             }
             $remainder->value = [$r];
-            $quotient->is_negative = $this->is_negative != $y->is_negative;
+            $quotient->is_negative = $this->is_negative !== $y->is_negative;
             return [$this->normalize($quotient), $this->normalize($remainder)];
         }
 
@@ -524,7 +577,7 @@ abstract class PHP extends Engine
         if (!$diff) {
             $temp = new static();
             $temp->value = [1];
-            $temp->is_negative = $x_sign != $y_sign;
+            $temp->is_negative = $x_sign !== $y_sign;
             return [$this->normalize($temp), $this->normalize(static::$zero[static::class])];
         }
 
@@ -558,7 +611,7 @@ abstract class PHP extends Engine
             $lhs = new static();
             $rhs = new static();
         }
-        if (static::class != $temp::class) {
+        if (static::class !== $temp::class) {
             $temp = new static();
             $lhs = new static();
             $rhs = new static();
@@ -628,14 +681,12 @@ abstract class PHP extends Engine
 
                 --$quotient_value[$q_index];
             }
-
-            //$x_max = count($x_value) - 1;
         }
 
         // unnormalize the remainder
         $x->rshift($shift);
 
-        $quotient->is_negative = $x_sign != $y_sign;
+        $quotient->is_negative = $x_sign !== $y_sign;
 
         // calculate the "common residue", if appropriate. A remainder of 0 is
         // already the residue -- see divideHelper's single-digit branch.
@@ -651,11 +702,14 @@ abstract class PHP extends Engine
      * Divides a BigInteger by a regular integer
      *
      * abc / x = a00 / x + b0 / x + c / x
+     *
+     * @param list<int> $dividend
+     * @return array{list<int>, int}
      */
     private static function divide_digit(array $dividend, int $divisor): array
     {
         $carry = 0;
-        $result = [];
+        $result = self::array_repeat(0, count($dividend));
 
         for ($i = count($dividend) - 1; $i >= 0; --$i) {
             $temp = static::BASE_FULL * $carry + (int) $dividend[$i];
@@ -688,6 +742,7 @@ abstract class PHP extends Engine
     /**
      * Convert an array / boolean to a PHP BigInteger object
      *
+     * @param array{list<int>, bool} $arr
      * @return static
      */
     protected function convertToObj(array $arr): PHP
@@ -700,11 +755,11 @@ abstract class PHP extends Engine
     }
 
     /**
-     * Normalize
-     *
      * Removes leading zeros and truncates (if necessary) to maintain the appropriate precision
      *
-     * @return static
+     * @template T of PHP
+     * @param T $result
+     * @return T
      */
     protected function normalize(PHP $result): PHP
     {
@@ -720,15 +775,18 @@ abstract class PHP extends Engine
 
         $value = static::trim($value);
 
-        if (isset($result->bitmask->value)) {
+        if ($result->bitmask !== null) {
             $length = min(count($value), count($result->bitmask->value));
             $value = array_slice($value, 0, $length);
 
             for ($i = 0; $i < $length; ++$i) {
-                $value[$i] = $value[$i] & $result->bitmask->value[$i];
+                $value[$i] &= $result->bitmask->value[$i];
             }
 
             $value = static::trim($value);
+            if (!count($value)) {
+                $result->is_negative = false;
+            }
         }
 
         return $result;
@@ -737,17 +795,19 @@ abstract class PHP extends Engine
     /**
      * Compares two numbers.
      *
+     * @param list<int> $x_value
+     * @param list<int> $y_value
      * @see static::compare()
      */
     protected static function compareHelper(array $x_value, bool $x_negative, array $y_value, bool $y_negative): int
     {
-        if ($x_negative != $y_negative) {
-            return (!$x_negative && $y_negative) ? 1 : -1;
+        if ($x_negative !== $y_negative) {
+            return $x_negative ? -1 : 1;
         }
 
         $result = $x_negative ? -1 : 1;
 
-        if (count($x_value) != count($y_value)) {
+        if (count($x_value) !== count($y_value)) {
             return (count($x_value) > count($y_value)) ? $result : -$result;
         }
         $size = max(count($x_value), count($y_value));
@@ -776,12 +836,10 @@ abstract class PHP extends Engine
     }
 
     /**
-     * Trim
-     *
      * Removes leading zeros
      *
-     * @param list<static> $value
-     * @return list<static>
+     * @param list<int> $value
+     * @return list<int>
      */
     protected static function trim(array $value): array
     {
@@ -807,7 +865,15 @@ abstract class PHP extends Engine
         // could just replace lshift with this, but then all lshift() calls would need to be rewritten
         // and I don't want to do that...
         $temp->value = $this->value;
-        $temp->rshift($shift);
+        $temp->is_negative = $this->is_negative;
+        if ($this->is_negative) {
+            // >> rounds a negative number down: -x >> n == -(((x - 1) >> n) + 1)
+            $temp->value = static::subtractHelper($this->value, false, [1], false)[self::VALUE];
+            $temp->rshift($shift);
+            $temp->value = static::addHelper($temp->value, false, [1], false)[self::VALUE];
+        } else {
+            $temp->rshift($shift);
+        }
 
         return $this->normalize($temp);
     }
@@ -823,6 +889,7 @@ abstract class PHP extends Engine
         // could just replace _rshift with this, but then all _lshift() calls would need to be rewritten
         // and I don't want to do that...
         $temp->value = $this->value;
+        $temp->is_negative = $this->is_negative;
         $temp->lshift($shift);
 
         return $this->normalize($temp);
@@ -837,7 +904,7 @@ abstract class PHP extends Engine
     }
 
     /**
-     * Array Repeat
+     * @return list<int>
      */
     protected static function array_repeat(int $input, int $multiplier): array
     {
@@ -851,7 +918,7 @@ abstract class PHP extends Engine
      */
     protected function lshift(int $shift): void
     {
-        if ($shift == 0) {
+        if ($shift === 0) {
             return;
         }
 
@@ -883,7 +950,7 @@ abstract class PHP extends Engine
      */
     protected function rshift(int $shift): void
     {
-        if ($shift == 0) {
+        if ($shift === 0) {
             return;
         }
 
@@ -916,15 +983,15 @@ abstract class PHP extends Engine
             $class = static::$modexpEngine[static::class];
             return $class::powModHelper($this, $e, $n, static::class);
         } catch (\Exception) {
-            return PHP\DefaultEngine::powModHelper($this, $e, $n, static::class);
+            return DefaultEngine::powModHelper($this, $e, $n, static::class);
         }
     }
 
     /**
      * Performs squaring
      *
-     * @param list<static> $x
-     * @return list<static>
+     * @param list<int> $x
+     * @return list<int>
      */
     protected static function square(array $x): array
     {
@@ -939,10 +1006,13 @@ abstract class PHP extends Engine
      * Squaring can be done faster than multiplying a number by itself can be.  See
      * {@link http://www.cacr.math.uwaterloo.ca/hac/about/chap14.pdf#page=7 HAC 14.2.4} /
      * {@link http://math.libtomcrypt.com/files/tommath.pdf#page=141 MPM 5.3} for more information.
+     *
+     * @param list<int> $value
+     * @return list<int>
      */
     protected static function baseSquare(array $value): array
     {
-        if (empty($value)) {
+        if ($value === []) {
             return [];
         }
         $square_value = self::array_repeat(0, 2 * count($value));
@@ -974,6 +1044,9 @@ abstract class PHP extends Engine
      *
      * See {@link http://en.wikipedia.org/wiki/Karatsuba_algorithm Karatsuba algorithm} and
      * {@link http://math.libtomcrypt.com/files/tommath.pdf#page=151 MPM 5.3.4}.
+     *
+     * @param list<int> $value
+     * @return list<int>
      */
     protected static function karatsubaSquare(array $value): array
     {
@@ -1036,7 +1109,7 @@ abstract class PHP extends Engine
         foreach (static::PRIMES as $prime) {
             [, $r] = self::divide_digit($value, $prime);
             if (!$r) {
-                return count($value) == 1 && $value[0] == $prime;
+                return count($value) === 1 && $value[0] == $prime;
             }
         }
 
@@ -1052,15 +1125,21 @@ abstract class PHP extends Engine
      */
     public static function scan1divide(PHP $r): int
     {
+        if (!count($r->value)) {
+            throw new InvalidArgumentException('Zero has no set bits');
+        }
+
         $r_value = &$r->value;
         for ($i = 0, $r_length = count($r_value); $i < $r_length; ++$i) {
             $temp = ~$r_value[$i] & static::MAX_DIGIT;
-            for ($j = 1; ($temp >> $j) & 1; ++$j) {
+            for ($j = 0; ($temp >> $j) & 1; ++$j) {
             }
-            if ($j <= static::BASE) {
+            // $j is static::BASE when the digit is zero, in which case the scan continues in the next digit
+            if ($j < static::BASE) {
                 break;
             }
         }
+        // @phpstan-ignore variable.undefined (zero is rejected above, so the loop runs at least once and sets $j)
         $s = static::BASE * $i + $j;
         $r->rshift($s);
         return $s;
@@ -1084,12 +1163,9 @@ abstract class PHP extends Engine
         return $temp;
     }
 
-    /**
-     * Is Odd?
-     */
     public function isOdd(): bool
     {
-        return (bool) ($this->value[0] & 1);
+        return isset($this->value[0]) && ($this->value[0] & 1);
     }
 
     /**
@@ -1107,17 +1183,12 @@ abstract class PHP extends Engine
         return (bool) ($this->value[$digit] & (1 << $bit));
     }
 
-    /**
-     * Is Negative?
-     */
     public function isNegative(): bool
     {
         return $this->is_negative;
     }
 
     /**
-     * Negate
-     *
      * Given $k, returns -$k
      *
      * @return static
@@ -1125,14 +1196,13 @@ abstract class PHP extends Engine
     public function negate(): PHP
     {
         $temp = clone $this;
-        $temp->is_negative = !$temp->is_negative;
+        // zero has no sign: -0 would compare as less than 0 and be non-equal to it
+        $temp->is_negative = !$temp->is_negative && $temp->value != [];
 
         return $temp;
     }
 
     /**
-     * Bitwise Split
-     *
      * Splits BigInteger's into chunks of $split bits
      *
      * @return list<static>
@@ -1146,9 +1216,9 @@ abstract class PHP extends Engine
         $width = intdiv($split, static::BASE);
         if (!$width) {
             $arr = $this->bitwise_small_split($split);
-            return array_map(function ($digit) {
+            return array_map(function (int $digit): static {
                 $temp = new static();
-                $temp->value = $digit != 0 ? [$digit] : [];
+                $temp->value = $digit !== 0 ? [$digit] : [];
                 return $temp;
             }, $arr);
         }
@@ -1171,7 +1241,7 @@ abstract class PHP extends Engine
             } else {
                 $remaining = static::BASE - $overflow;
                 $tempsplit = $split - $remaining;
-                $tempwidth = intdiv($tempsplit, static::BASE + 1);
+                $tempwidth = intdiv($tempsplit, static::BASE) + 1;
                 $digit = array_slice($val, $i, $tempwidth);
                 $i += $tempwidth;
                 $tempoverflow = $tempsplit % static::BASE;
@@ -1182,16 +1252,23 @@ abstract class PHP extends Engine
                 }
                 $newbits = 0;
                 for ($j = count($digit) - 1; $j >= 0; $j--) {
+                    // @phpstan-ignore variable.undefined (Nonzero overflow follows a mask assignment; zero overflow returns to the first arm before another read.)
                     $temp = $digit[$j] & $mask;
                     $digit[$j] = ($digit[$j] >> $overflow) | ($newbits << $remaining);
                     $newbits = $temp;
                 }
                 $overflow = $tempoverflow;
-                $mask = $tempmask;
+                if ($overflow) {
+                    $mask = $tempmask;
+                }
             }
             $temp = new static();
             $temp->value = static::trim($digit);
             $vals[] = $temp;
+        }
+
+        while (count($vals) && !$vals[count($vals) - 1]->value) {
+            array_pop($vals);
         }
 
         return array_reverse($vals);
@@ -1213,7 +1290,7 @@ abstract class PHP extends Engine
         $len = count($val);
         $val[] = 0;
         $remaining = static::BASE;
-        while ($i != $len) {
+        while ($i !== $len) {
             $digit = $val[$i] & $mask;
             $val[$i] >>= $split;
             if (!$overflow) {
@@ -1225,7 +1302,7 @@ abstract class PHP extends Engine
                     $remaining = static::BASE;
                     $overflow = 0;
                 }
-            } elseif (++$i != $len) {
+            } elseif (++$i !== $len) {
                 $tempmask = (1 << $overflow) - 1;
                 $digit |= ($val[$i] & $tempmask) << $remaining;
                 $val[$i] >>= $overflow;
@@ -1240,11 +1317,18 @@ abstract class PHP extends Engine
             return [];
         }
 
-        // $vals is never all-zeros here: callers normalize first, and trim() strips
-        // trailing zero-limbs, so the top limb is always non-zero. The count()-1 read
-        // therefore can't underflow, but Psalm can't track that across the unset loop.
-        /** @psalm-suppress InvalidArrayOffset */
-        while ($vals[count($vals) - 1] == 0) {
+        /*
+          $vals is *normally* never all-zeros here as callers normalize first, and trim()
+          strips trailing zero-limbs, so the top limb is always non-zero. consequently,
+          the count()-1 read can't *normally* underflow.
+
+          the one exception to this is xdebug's trace mode. eg.
+
+          xdebug.mode=trace
+          xdebug.start_with_request=yes
+          xdebug.output_dir=/path/to/whatever
+        */
+        while (count($vals) && $vals[count($vals) - 1] === 0) {
             unset($vals[count($vals) - 1]);
         }
 
@@ -1269,7 +1353,7 @@ abstract class PHP extends Engine
     public function getLength(): int
     {
         $max = count($this->value) - 1;
-        return $max != -1 ?
+        return $max !== -1 ?
             $max * static::BASE + intval(ceil(log($this->value[$max] + 1, 2))) :
             0;
     }

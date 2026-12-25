@@ -21,12 +21,15 @@ use phpseclib4\Math\BigInteger\Engines\PHP\Base;
  * PHP Classic Modular Exponentiation Engine
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class Classic extends Base
 {
     /**
      * Regular Division
+     *
+     * @param list<int> $x
+     * @param list<int> $n
+     * @return list<int>
      */
     protected static function reduce(array $x, array $n, string $class): array
     {

@@ -18,77 +18,98 @@ declare(strict_types=1);
 namespace phpseclib4\File\CMS\SignedData;
 
 use phpseclib4\Common\Functions\Arrays;
-use phpseclib4\Crypt\Common\PrivateKey;
+use phpseclib4\Crypt\Common\{AsymmetricKey, PrivateKey, PublicKey};
 use phpseclib4\Crypt\Hash;
 use phpseclib4\Exception\{UnexpectedValueException, UnsupportedAlgorithmException};
 use phpseclib4\File\ASN1\{Constructed, Element, Maps};
-use phpseclib4\File\ASN1\Types\{BaseType, BitString, OctetString};
+use phpseclib4\File\ASN1\Types\{BaseType, BitString, ExplicitNull, OctetString, OID};
 use phpseclib4\File\{ASN1, X509};
 use phpseclib4\File\CMS\SignedData;
 use phpseclib4\File\Common\Signable;
+use phpseclib4\File\Common\Traits\{ASN1Signature, DN, Extension};
+
+use function array_key_last;
+use function array_keys;
+use function array_values;
+use function chr;
+use function count;
+use function hash_equals;
+use function is_array;
+use function is_null;
+use function is_string;
+use function preg_replace;
+use function str_replace;
+use function strtolower;
+use function substr;
 
 /**
  * @author  Jim Wigginton <terrafrost@php.net>
  * @implements \ArrayAccess<string, mixed>
  * @implements \Iterator<string, mixed>
  */
-class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
+class Signer implements \ArrayAccess, \Countable, \Iterator, Signable, \Stringable
 {
-    use \phpseclib4\File\Common\Traits\ASN1Signature;
-    use \phpseclib4\File\Common\Traits\DN;
-    use \phpseclib4\File\Common\Traits\Extension; // pretty much just for extensionMatch()
+    use ASN1Signature;
+    use DN;
+    use Extension; // pretty much just for extensionMatch()
 
     /**
      * Return internal array representation
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_ARRAY = 0;
     /**
      * Return string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_STRING = 1;
     /**
      * Return ASN.1 name string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_ASN1 = 2;
     /**
      * Return OpenSSL compatible array
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_OPENSSL = 3;
     /**
      * Return canonical ASN.1 RDNs string
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_CANON = 4;
     /**
      * Return name hash for file indexing
      *
-     * @see \phpseclib4\File\X509::getDN()
+     * @see X509::getDN()
      */
     public const DN_HASH = 5;
 
+    /**
+     * @var Constructed|array<string, mixed>|null
+     */
     public Constructed|array|null $signer;
     public ?SignedData $cms = null;
-    /** @psalm-suppress PossiblyUnusedProperty */
-    public Constructed|null $parent;
-    /** @psalm-suppress PossiblyUnusedProperty */
+    public Constructed|null $parent = null;
     public int $depth = 0;
-    /** @psalm-suppress PossiblyUnusedProperty */
     public int|string $key;
 
+    /**
+     * @param Constructed|array<string, mixed>|null $signer
+     */
     public function __construct(Constructed|array|null $signer = null)
     {
         $this->signer = $signer;
     }
 
+    /**
+     * @param string|array<string, mixed>|Constructed $encoded
+     */
     public static function load(string|array|Constructed $encoded): self
     {
         $signer = new self();
@@ -98,15 +119,12 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
 
     private static function loadString(string $encoded): Constructed
     {
-        //ASN1::disableCacheInvalidation();
         $rules = [];
         $rules['signedAttrs']['*'] = self::mapInAttrs(...);
         $rules['unsignedAttrs']['*'] = self::mapInAttrs(...);
         $rules['sid']['issuerAndSerialNumber']['issuer']['rdnSequence']['*']['*'] = self::mapInDNs(...);
         $decoded = ASN1::decodeBER($encoded);
-        $signer = ASN1::map($decoded, Maps\SignerInfo::MAP, $rules);
-        //ASN1::enableCacheInvalidation();
-        return $signer;
+        return ASN1::mapConstructed($decoded, Maps\SignerInfo::MAP, $rules);
     }
 
     private function mapOutDNs(string $path): void
@@ -120,13 +138,11 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
 
     public function toString(): string
     {
-        $this->mapOutAttrs('signedAttrs', $this->signer);
-        $this->mapOutAttrs('unsignedAttrs', $this->signer);
+        self::mapOutAttrs('signedAttrs', $this->signer);
+        self::mapOutAttrs('unsignedAttrs', $this->signer);
         $this->mapOutDNs('sid/issuerAndSerialNumber/issuer/rdnSequence');
 
-        $signer = ASN1::encodeDER($this->signer, Maps\SignerInfo::MAP);
-
-        return $signer;
+        return ASN1::encodeDER($this->signer, Maps\SignerInfo::MAP);
     }
 
     public function __toString(): string
@@ -134,6 +150,22 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         return $this->toString();
     }
 
+    /**
+     * @return array{
+     *     type: int,
+     *     children?: array<string, mixed>,
+     *     mapping?: array<int, string>,
+     *     min?: int,
+     *     max?: int,
+     *     constant?: int,
+     *     class?: int,
+     *     cast?: int,
+     *     optional?: true,
+     *     explicit?: true,
+     *     implicit?: true,
+     *     default?: mixed,
+     * }|null
+     */
     private static function getAttrMapping(string $attrType): array|null
     {
         return match ($attrType) {
@@ -146,6 +178,9 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         };
     }
 
+    /**
+     * @param array<string, mixed>|Constructed|Element $info
+     */
     private static function mapOutAttrs(string $idx, array|Constructed|Element &$info): void
     {
         if ($info instanceof Element || !isset($info[$idx]) || $info[$idx] instanceof Element) {
@@ -168,7 +203,7 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
                 continue;
             }
             foreach ($values as $j => $value) {
-                if ($id == 'id-aa-signingCertificate' || $id == 'id-aa-signingCertificateV2') {
+                if ($id === 'id-aa-signingCertificate' || $id === 'id-aa-signingCertificateV2') {
                     $dns = &Arrays::subArrayWithWildcards($values[$j], 'certs/*/issuerSerial/issuer/*/directoryName/rdnSequence');
                     if ($dns) {
                         self::mapOutDNsInner($dns);
@@ -199,15 +234,18 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         }
     }
 
-    /** @psalm-suppress UndefinedPropertyAssignment */
     public static function mapInAttrs(Constructed $attr): void
     {
         if (self::extensionMatch('id-aa-timeStampToken', $attr['type'])) {
             ASN1::disableCacheInvalidation();
-            for ($i = 0; $i < count($attr['value']); $i++) {
-                $attr['value'][$i] = SignedData::load((string) $attr['value'][$i]);
+            // cache invalidation is a global setting: turn it back on even when decoding fails
+            try {
+                for ($i = 0; $i < count($attr['value']); $i++) {
+                    $attr['value'][$i] = SignedData::load((string) $attr['value'][$i]);
+                }
+            } finally {
+                ASN1::enableCacheInvalidation();
             }
-            ASN1::enableCacheInvalidation();
             return;
         }
         $map = self::getAttrMapping("$attr[type]");
@@ -220,18 +258,29 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
             case 'id-aa-signingCertificateV2':
                 $rules['certs']['*']['issuerSerial']['issuer']['*']['directoryName']['rdnSequence']['*']['*'] = self::mapInDNs(...);
         }
-        ASN1::disableCacheInvalidation();
+        // the attributes mapped here are SEQUENCEs, which ANY hands back as an Element
         for ($i = 0; $i < count($attr['value']); $i++) {
-            $attr['value'][$i] = ASN1::map(ASN1::decodeBER($attr['value'][$i]->value), $map, $rules);
-            $attr['value'][$i]->parent = $attr['value'];
-            $attr['value'][$i]->key = $i;
-            /** @psalm-suppress InvalidPropertyFetch */
-            $attr['value'][$i]->depth = $attr['value']->depth + 1;
+            if (!$attr['value'][$i] instanceof Element) {
+                throw new UnexpectedValueException("Malformed $attr[type] attribute");
+            }
         }
-        ASN1::enableCacheInvalidation();
+        ASN1::disableCacheInvalidation();
+        // cache invalidation is a global setting: turn it back on even when decoding fails
+        try {
+            for ($i = 0; $i < count($attr['value']); $i++) {
+                $attr['value'][$i] = ASN1::mapConstructed(ASN1::decodeBER($attr['value'][$i]->value), $map, $rules);
+                $attr['value'][$i]->parent = $attr['value'];
+                $attr['value'][$i]->key = $i;
+                $attr['value'][$i]->depth = $attr['value']->depth + 1;
+            }
+        } finally {
+            ASN1::enableCacheInvalidation();
+        }
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function listSignedAttrs(): array
     {
         $names = [];
@@ -241,7 +290,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         return $names;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function hasSignedAttr(string $type): bool
     {
         return $this->getSignedAttr($type) !== null;
@@ -271,7 +319,9 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         $this->signer['signedAttrs'][] = ['type' => $type, 'value' => [$value]];
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function listUnsignedAttrs(): array
     {
         $names = [];
@@ -281,7 +331,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         return $names;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function hasUnsignedAttr(string $type): bool
     {
         return $this->getUnsignedAttr($type) !== null;
@@ -298,7 +347,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         return null;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function setUnsignedAttr(string $type, mixed $value): void
     {
         $this->compile();
@@ -330,16 +378,22 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
                 $hash = 'sha1';
             }
             $expectedHash = (string) $expected['certHash'];
-            $expectedCert = [
-                'issuerAndSerialNumber' => [
-                    'issuer' => $expected['issuerSerial']['issuer'][0]['directoryName'],
-                    'serialNumber' => $expected['issuerSerial']['serialNumber'],
-                ]
-            ];
+            // issuerSerial is OPTIONAL (RFC 2634 § 5.4.1 / RFC 5035 § 4); when it's absent the certHash
+            // alone identifies the certificate
+            if (isset($expected['issuerSerial'])) {
+                $expectedCert = [
+                    'issuerAndSerialNumber' => [
+                        'issuer' => $expected['issuerSerial']['issuer'][0]['directoryName'],
+                        'serialNumber' => $expected['issuerSerial']['serialNumber'],
+                    ]
+                ];
+            }
             $hash = new Hash($hash);
         }
         if (isset($expected)) {
+            // @phpstan-ignore variable.undefined (isset($expected) is only possible if the ESS block above completed, which assigned $hash; a failing new Hash() throws before any read)
             $certHash = $hash->hash($x509->getEncoded());
+            // @phpstan-ignore variable.undefined (isset($expected) is only possible if the ESS block above completed, which assigned $expectedHash)
             if (!hash_equals($expectedHash, $certHash)) {
                 return false;
             }
@@ -368,7 +422,7 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         foreach ($this->cms['content']['certificates'] as $cert) {
             switch (true) {
                 // standard X509 cert
-                case isset($cert['certificate']): // && $cert['certificate'] instanceof X509:
+                case isset($cert['certificate']):
                     $cert = $cert['certificate'];
                     break;
                 // extended certificates are basically wrappers around regular X509 certs with unsigned attributes
@@ -395,7 +449,7 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
     private function setHash(string $hash): void
     {
         $origHash = strtolower($hash);
-        $hash = match ($hash) {
+        $hash = match (str_replace('-', '/', $hash)) {
             'md2' => 'md2',
             'md4' => 'md4',
             'md5' => 'md5',
@@ -406,10 +460,14 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
             'sha512/224' => 'id-sha512/224',
             'sha512/256' => 'id-sha512/256',
             'sha512' => 'id-sha512',
+            'sha3/224' => 'id-sha3/224',
+            'sha3/256' => 'id-sha3/256',
+            'sha3/384' => 'id-sha3/384',
+            'sha3/512' => 'id-sha3/512',
             default => null
         };
         if (!isset($hash)) {
-            throw new UnsupportedAlgorithmException("$origHash is not a supported algorithm: try md2, md4, md5, sha1, sha224, sha256, sha384, sha512, sha512/224 or sha512/256 instead");
+            throw new UnsupportedAlgorithmException("$origHash is not a supported algorithm: try md2, md4, md5, sha1, sha224, sha256, sha384, sha512, sha512/224, sha512/256, sha3/224, sha3/256, sha3/384 or sha3/512 instead");
         }
         $hashObj = new Hash($origHash);
         $this->compile();
@@ -443,7 +501,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         $this->cms->recalculateHashAlgorithms();
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function validateSignature(bool $caonly = true): bool
     {
         if (count($this->signer['signedAttrs'])) {
@@ -455,6 +512,46 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
             if (!hash_equals($messageDigest, (string) $expectedDigest[0])) {
                 return false;
             }
+
+            // "The content-type attribute type MUST be present whenever signed attributes are present in signed-data"
+            // -- https://www.rfc-editor.org/rfc/rfc5652#section-11.1
+            //
+            // "If the SignedData signerInfo includes signedAttributes, then the content-type attribute value MUST match
+            //  the SignedData encapContentInfo eContentType value."
+            // -- https://www.rfc-editor.org/rfc/rfc5652#section-5.6
+            $contentType = $this->getSignedAttr('id-contentType');
+            if (!isset($contentType) || count($contentType) !== 1 || !$contentType[0] instanceof OID) {
+                return false;
+            }
+            $eContentType = $this->cms['content']['encapContentInfo']['eContentType'];
+            $eContentType = $eContentType instanceof OID ? $eContentType : new OID((string) $eContentType);
+            if ($contentType[0]->value !== $eContentType->value) {
+                return false;
+            }
+
+            // CMSAlgorithmProtection protects against algorithm substitution attacks. for SignedData,
+            // digestAlgorithm and signatureAlgorithm both need to match what's in the SignerInfo:
+            //
+            // "If the fields are not the same (modulo encoding), then signature validation MUST fail."
+            // -- https://www.rfc-editor.org/rfc/rfc6211#section-3.1
+            //
+            // macAlgorithm is only for AuthenticatedData and, per the ASN.1 in RFC 6211 section 2, must be absent
+            $protection = $this->getSignedAttr('id-aa-CMSAlgorithmProtection');
+            if (isset($protection)) {
+                if (count($protection) !== 1 || !$protection[0] instanceof Constructed) {
+                    return false;
+                }
+                $protection = $protection[0];
+                if (isset($protection['macAlgorithm']) || !isset($protection['signatureAlgorithm'])) {
+                    return false;
+                }
+                if (self::encodeAlgorithmIdentifier($protection['digestAlgorithm']) !== self::encodeAlgorithmIdentifier($this->signer['digestAlgorithm'])) {
+                    return false;
+                }
+                if (self::encodeAlgorithmIdentifier($protection['signatureAlgorithm']) !== self::encodeAlgorithmIdentifier($this->signer['signatureAlgorithm'])) {
+                    return false;
+                }
+            }
         }
 
         $signingCert = $this->getCertificate();
@@ -463,7 +560,7 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         }
 
         $algo = (string) $this->signer['signatureAlgorithm']['algorithm'];
-        if ($algo == 'rsaEncryption') {
+        if ($algo === 'rsaEncryption') {
             $algo = match ((string) $this->signer['digestAlgorithm']['algorithm']) {
                 'id-md2' => 'md2WithRSAEncryption',
                 'id-md5' => 'md5WithRSAEncryption',
@@ -480,6 +577,21 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
                 throw new UnsupportedAlgorithmException($this->signer['digestAlgorithm']['algorithm'] . ' is not a supported digest algorithm');
             }
         }
+        // some signers (eg. BouncyCastle based ones) put the public key algorithm (id-ecPublicKey) in
+        // signatureAlgorithm, with the hash given separately in digestAlgorithm, as is done with rsaEncryption
+        if ($algo === 'id-ecPublicKey') {
+            $algo = match ((string) $this->signer['digestAlgorithm']['algorithm']) {
+                'id-sha1' => 'ecdsa-with-SHA1',
+                'id-sha224' => 'ecdsa-with-SHA224',
+                'id-sha256' => 'ecdsa-with-SHA256',
+                'id-sha384' => 'ecdsa-with-SHA384',
+                'id-sha512' => 'ecdsa-with-SHA512',
+                default => null
+            };
+            if (!isset($algo)) {
+                throw new UnsupportedAlgorithmException($this->signer['digestAlgorithm']['algorithm'] . ' is not a supported digest algorithm');
+            }
+        }
         /*
         The IMPLICIT [0] tag in the signedAttrs is not used for the DER
         encoding, rather an EXPLICIT SET OF tag is used.  That is, the DER
@@ -489,7 +601,7 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         */
         $signatureSubject = count($this->signer['signedAttrs']) ?
             chr(ASN1::TYPE_SET | 0x20) . substr((string) $this->signer['signedAttrs'], 1) :
-            (string) $this->cms['content']['encapContentInfo']['eContent'];
+            $this->cms->getContent();
 
         if ($caonly && !$signingCert->validateSignature()) {
             return false;
@@ -504,13 +616,34 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         );
     }
 
+    /**
+     * DER encodes an AlgorithmIdentifier so that two of them can be compared
+     *
+     * NULL parameters are treated the same as absent parameters. RFC 4055 section 2.1 says that both "MUST" be
+     * accepted "as legal and equivalent encodings" and implementations differ in which one they use.
+     *
+     * @param Constructed|array<string, mixed> $algorithm
+     */
+    private static function encodeAlgorithmIdentifier(Constructed|array $algorithm): string
+    {
+        $result = ['algorithm' => $algorithm['algorithm']];
+        if (isset($algorithm['parameters'])) {
+            $parameters = $algorithm['parameters'];
+            $isNull = $parameters instanceof ExplicitNull || ($parameters instanceof Element && $parameters->value === "\x05\x00");
+            if (!$isNull) {
+                $result['parameters'] = $parameters;
+            }
+        }
+        return ASN1::encodeDER($result, Maps\AlgorithmIdentifier::MAP);
+    }
+
     public function getSignableSection(): string
     {
-        if (isset($this->signer['signedAttrs'])) {
+        if (count($this->signer['signedAttrs'] ?? [])) {
             $this->compile();
             return chr(ASN1::TYPE_SET | 0x20) . substr((string) $this->signer['signedAttrs'], 1);
         } else {
-            return (string) $this->cms['content']['encapContentInfo']['eContent'];
+            return $this->cms->getContent();
         }
     }
 
@@ -524,11 +657,14 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
      *
      * @throws UnsupportedAlgorithmException if the algorithm is unsupported
      */
-    public function identifySignatureAlgorithm(PrivateKey $key): void
+    public function identifySignatureAlgorithm(#[\SensitiveParameter] PrivateKey $key): void
     {
         $algorithm = self::identifySignatureAlgorithmHelper($key);
         $this->signer['signatureAlgorithm'] = $algorithm;
-        $this->setHash((string) $key->getHash());
+        // identifySignatureAlgorithmHelper() gets the hash from the public key as well
+        $publicKey = $key->getPublicKey();
+        /** @var AsymmetricKey&PublicKey $publicKey */
+        $this->setHash((string) $publicKey->getHash());
     }
 
     public function copySigningX509Attributes(X509 $x509): void
@@ -548,15 +684,17 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
             if ($total === 1) {
                 $addCert = false;
                 for ($i = 0; $i < count($this->cms['content']['certificates']); $i++) {
-                    switch (true) {
-                        case isset($this->cms['content']['certificates'][$i]['certificate']):
-                            $found = (string) $this->cms['content']['certificates'][$i]['certificate'];
-                        //    break;
-                        //case isset($this->cms['content']['certificates'][$i]['extendedCertificate']['certificate']):
-                        //    $found = (string) $this->cms['content']['certificates'][$i]['extendedCertificate']['certificate'];
+                    if (isset($this->cms['content']['certificates'][$i]['certificate'])) {
+                        $found = (string) $this->cms['content']['certificates'][$i]['certificate'];
+                        if ($found === $expected) {
+                            $this->cms['content']['certificates'][$i]['certificate'] = $x509;
+                        }
                     }
-                    if ($found === $expected) {
-                        $this->cms['content']['certificates'][$i]['certificate'] = $x509;
+                    if (isset($this->cms['content']['certificates'][$i]['extendedCertificate']['certificate'])) {
+                        $found = (string) $this->cms['content']['certificates'][$i]['extendedCertificate']['certificate'];
+                        if ($found === $expected) {
+                            $this->cms['content']['certificates'][$i]['extendedCertificate']['certificate'] = $x509;
+                        }
                     }
                 }
             }
@@ -581,7 +719,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
                 // the following errors out and idk why
                 //$attr['value'][0]['certs'][0]['issuerSerial']['issuer'][0]['directoryName'] = $x509['tbsCertificate']['issuer'];
                 // consequently we do this:
-                /** @psalm-suppress InvalidArrayOffset */
                 $attr['value'][0]['certs'][0]['issuerSerial']['issuer'][0] = ['directoryName' => $x509['tbsCertificate']['issuer']];
                 $attr['value'][0]['certs'][0]['issuerSerial']['serialNumber'] = $x509['tbsCertificate']['serialNumber'];
                 break;
@@ -614,7 +751,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
     public function &offsetGet(mixed $offset): mixed
     {
         $this->compile();
-        /** @psalm-suppress NonVariableReferenceReturn */
         return $this->signer[$offset];
     }
 
@@ -668,12 +804,17 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
         return $this->signer->valid();
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function keys(): array
     {
         return $this->signer instanceof Constructed ? $this->signer->keys() : array_keys($this->signer);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(bool $convertPrimitives = false): array
     {
         $this->compile();
@@ -688,7 +829,6 @@ class Signer implements \ArrayAccess, \Countable, \Iterator, Signable
 
     public function hasEncoded(): bool
     {
-        //$this->compile();
         return $this->signer->hasEncoded();
     }
 }

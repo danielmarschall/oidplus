@@ -37,6 +37,7 @@
                 "php": ">=7.0"
             },
             "time": "2024-08-21T05:38:42+00:00",
+            "published-time": "2025-08-21T07:48:19+00:00",
             "default-branch": true,
             "type": "library",
             "installation-source": "dist",

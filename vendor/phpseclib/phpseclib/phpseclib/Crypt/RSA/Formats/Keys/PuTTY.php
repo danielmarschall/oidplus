@@ -20,44 +20,60 @@ use phpseclib4\Crypt\Common\Formats\Keys\PuTTY as Progenitor;
 use phpseclib4\Exception\InvalidArgumentException;
 use phpseclib4\Math\BigInteger;
 
+use function count;
+
 /**
  * PuTTY Formatted RSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PuTTY extends Progenitor
 {
     /**
-     * Public Handler
-     *
      * @var string
      */
     public const PUBLIC_HANDLER = OpenSSH::class;
 
     /**
      * Algorithm Identifier
+     *
+     * @var list<string>
      */
     protected static array $types = ['ssh-rsa'];
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     publicExponent: BigInteger,
+     *     modulus: BigInteger,
+     *     privateExponent: BigInteger,
+     *     primes: array{1: BigInteger, 2: BigInteger},
+     *     coefficients: array{2: BigInteger},
+     *     exponents: array{1: ?BigInteger, 2: ?BigInteger},
+     *     comment: string,
+     *     isPublicKey: false,
+     *     ...<array-key, string>
+     * }|array{
+     *     isPublicKey: true,
+     *     modulus: BigInteger,
+     *     publicExponent: BigInteger,
+     *     comment: ?string,
+     *     ...<array-key, string>
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
         #[\SensitiveParameter] ?string $password
     ): array {
         static $one;
-        if (!isset($one)) {
-            $one = new BigInteger(1);
-        }
+        $one ??= new BigInteger(1);
 
         $components = parent::load($key, $password);
         if (!isset($components['private'])) {
             return $components;
         }
         [
-            //'type' => $type,
             'comment' => $comment,
             'public' => $public,
             'private' => $private
@@ -75,13 +91,25 @@ abstract class PuTTY extends Progenitor
         $temp = $primes[2]->subtract($one);
         $exponents[] = $publicExponent->modInverse($temp);
 
-        return compact('publicExponent', 'modulus', 'privateExponent', 'primes', 'coefficients', 'exponents', 'comment', 'isPublicKey');
+        return [
+            'publicExponent' => $publicExponent,
+            'modulus' => $modulus,
+            'privateExponent' => $privateExponent,
+            'primes' => $primes,
+            'coefficients' => $coefficients,
+            'exponents' => $exponents,
+            'comment' => $comment,
+            'isPublicKey' => $isPublicKey,
+        ];
     }
 
     /**
      * Convert a private key to the appropriate format.
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<int, BigInteger> $primes
+     * @param array<int, BigInteger> $exponents
+     * @param array<int, BigInteger> $coefficients
+     * @param array{comment?: string, version?: int, ...} $options
      */
     public static function savePrivateKey(
         BigInteger $n,
@@ -93,7 +121,7 @@ abstract class PuTTY extends Progenitor
         #[\SensitiveParameter] ?string $password = null,
         array $options = []
     ): string {
-        if (count($primes) != 2) {
+        if (count($primes) !== 2) {
             throw new InvalidArgumentException('PuTTY does not support multi-prime RSA keys');
         }
 
@@ -106,7 +134,7 @@ abstract class PuTTY extends Progenitor
     /**
      * Convert a public key to the appropriate format
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(BigInteger $n, BigInteger $e, array $options = []): string
     {

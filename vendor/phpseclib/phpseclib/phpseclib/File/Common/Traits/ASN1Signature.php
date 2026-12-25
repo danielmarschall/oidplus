@@ -15,11 +15,18 @@ declare(strict_types=1);
 
 namespace phpseclib4\File\Common\Traits;
 
-use phpseclib4\Crypt\Common\{PrivateKey, PublicKey};
+use phpseclib4\Crypt\Common\{AsymmetricKey, PrivateKey, PublicKey};
 use phpseclib4\Crypt\{DSA, EC, RSA};
 use phpseclib4\Crypt\RSA\Formats\Keys\PSS;
 use phpseclib4\Exception\UnsupportedAlgorithmException;
+use phpseclib4\File\ASN1\Element;
 use phpseclib4\File\ASN1\Types\{BitString, ExplicitNull, OID};
+
+use function preg_replace;
+use function str_replace;
+use function strtolower;
+use function strtoupper;
+use function substr;
 
 /**
  * Common methods for signature algorithm identification
@@ -33,12 +40,14 @@ trait ASN1Signature
     /**
      * Identify signature algorithm from private key
      *
+     * @return array{algorithm: string, parameters?: ExplicitNull|Element}
      * @throws UnsupportedAlgorithmException if the algorithm is unsupported
      */
-    private static function identifySignatureAlgorithmHelper(PrivateKey $key): array
+    private static function identifySignatureAlgorithmHelper(#[\SensitiveParameter] PrivateKey $key): array
     {
         $key = $key->getPublicKey();
-        $hash = (string) $key->getHash();
+        /** @var AsymmetricKey&PublicKey $key standard keys expose an AsymmetricKey as public key; anything else is rejected below */
+        $hash = str_replace('-', '/', (string) $key->getHash());
         if ($key instanceof RSA) {
             if ($key->getPadding() & RSA::SIGNATURE_PSS) {
                 $r = PSS::load($key->toString('PSS'));
@@ -97,7 +106,7 @@ trait ASN1Signature
         throw new UnsupportedAlgorithmException('The only supported public key classes are: RSA, DSA, EC');
     }
 
-    private static function validateSignatureHelper(PublicKey $key, OID|string $signatureAlgorithm, BitString $signature, string $signatureSubject)
+    private static function validateSignatureHelper(PublicKey $key, OID|string $signatureAlgorithm, BitString $signature, string $signatureSubject): bool
     {
         $signatureAlgorithm = (string) $signatureAlgorithm;
         if ($key instanceof RSA) {
@@ -126,16 +135,11 @@ trait ASN1Signature
         }
 
         if ($key instanceof DSA) {
-            switch ($signatureAlgorithm) {
-                case 'id-dsa-with-sha1':
-                case 'id-dsa-with-sha224':
-                case 'id-dsa-with-sha256':
-                    $key = $key
-                        ->withHash(preg_replace('#^id-dsa-with-#', '', strtolower($signatureAlgorithm)));
-                    break;
-                default:
-                    throw new UnsupportedAlgorithmException('Signature algorithm unsupported');
-            }
+            $key = match ($signatureAlgorithm) {
+                'id-dsa-with-sha1', 'id-dsa-with-sha224', 'id-dsa-with-sha256' => $key
+                    ->withHash(preg_replace('#^id-dsa-with-#', '', strtolower($signatureAlgorithm))),
+                default => throw new UnsupportedAlgorithmException('Signature algorithm unsupported'),
+            };
         }
 
         if ($key instanceof EC) {

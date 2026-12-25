@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\Common;
 
 use phpseclib4\File\Common\Signable;
+use phpseclib4\Math\BigInteger;
 
 /**
  * PrivateKey interface
@@ -22,13 +23,22 @@ use phpseclib4\File\Common\Signable;
  */
 interface PrivateKey
 {
+    /**
+     * @return string|array{r: BigInteger, s: BigInteger}
+     */
     public function sign(string|Signable $source): string|array;
-    //public function decrypt($ciphertext);
     public function getPublicKey(): PublicKey;
+    /**
+     * @param array<string, mixed> $options
+     */
     public function toString(string $type, array $options = []): string;
 
     /**
      * @return static
      */
     public function withPassword(#[\SensitiveParameter] ?string $password = null): PrivateKey;
+    /**
+     * @return static
+     */
+    public function withoutPassword(): PrivateKey;
 }

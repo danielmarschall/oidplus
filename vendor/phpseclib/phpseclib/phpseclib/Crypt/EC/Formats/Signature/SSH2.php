@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace phpseclib4\Crypt\EC\Formats\Signature;
 
 use phpseclib4\Common\Functions\Strings;
+use phpseclib4\Crypt\EC\BaseCurves\Base as BaseCurve;
 use phpseclib4\Exception\{UnexpectedValueException, UnsupportedCurveException};
 use phpseclib4\Math\BigInteger;
 
@@ -25,14 +26,15 @@ use phpseclib4\Math\BigInteger;
  * SSH2 Signature Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class SSH2
 {
     /**
      * Loads a signature
+     *
+     * @return array{r: BigInteger, s: BigInteger}
      */
-    public static function load(string $sig): array
+    public static function load(string $sig, ?BaseCurve $curve = null): array
     {
         [$type, $blob] = Strings::unpackSSH2('ss', $sig);
         switch ($type) {
@@ -55,8 +57,6 @@ abstract class SSH2
 
     /**
      * Returns a signature in the appropriate format
-     *
-     * @return string
      */
     public static function save(BigInteger $r, BigInteger $s, string $curve): string
     {

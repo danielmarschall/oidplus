@@ -15,7 +15,7 @@
  *
  * Analogous to ssh-keygen's pem format (as specified by -m)
  *
- * Also, technically, PKCS1 decribes RSA but I am not aware of a formal specification for DSA.
+ * Also, technically, PKCS1 describes RSA but I am not aware of a formal specification for DSA.
  * The DSA private key format seems to have been adapted from the RSA private key format so
  * we're just re-using that as the name.
  *
@@ -36,16 +36,30 @@ use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\Maps;
 use phpseclib4\Math\BigInteger;
 
+use function chunk_split;
+
 /**
  * PKCS#1 Formatted DSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PKCS1 extends Progenitor
 {
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     p?: BigInteger|ASN1\MalformedData,
+     *     q?: BigInteger|ASN1\MalformedData,
+     *     g?: BigInteger|ASN1\MalformedData,
+     * }|array{
+     *     version: BigInteger,
+     *     p: BigInteger,
+     *     q: BigInteger,
+     *     g: BigInteger,
+     *     y: BigInteger,
+     *     x: BigInteger,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -56,12 +70,12 @@ abstract class PKCS1 extends Progenitor
         $decoded = ASN1::decodeBER($key);
 
         try {
-            return ASN1::map($decoded, Maps\DSAParams::MAP)->toArray();
+            return ASN1::map($decoded, Maps\DSAParams::MAP)->toArray(); // @phpstan-ignore method.notFound
         } catch (\Exception) {
         }
 
         try {
-            $key = ASN1::map($decoded, Maps\DSAPrivateKey::MAP)->toArray();
+            $key = ASN1::map($decoded, Maps\DSAPrivateKey::MAP)->toArray(); // @phpstan-ignore method.notFound
             if ($key['version']->toString() !== '0') {
                 throw new UnsupportedValueException('DSA Private Keys only work when the version number is 0');
             }
@@ -80,7 +94,7 @@ abstract class PKCS1 extends Progenitor
         // a separate file than the exponent.
         //
         // this isn't an issue for PKCS8 DSA public keys because those keys have the parameters
-        // included. eg. \phpseclib4\File\ASN1\Maps\SubjectPublicKeyInfo has "algorithm" and
+        // included. eg. ASN1\Maps\SubjectPublicKeyInfo has "algorithm" and
         // "subjectPublicKey" and "algorithm", in turn, has "algorithm" and "parameters". y
         // is saved as "subjectPublicKey" and p, q and g are saved as "parameters".
         //
@@ -118,6 +132,8 @@ abstract class PKCS1 extends Progenitor
 
     /**
      * Convert a private key to the appropriate format.
+     *
+     * @param array{encryptionAlgorithm?: string, ...} $options
      */
     public static function savePrivateKey(
         BigInteger $p,
@@ -145,7 +161,7 @@ abstract class PKCS1 extends Progenitor
     /**
      * Convert a public key to the appropriate format
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<string, mixed> $options
      */
     public static function savePublicKey(
         BigInteger $p,

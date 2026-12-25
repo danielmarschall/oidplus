@@ -17,40 +17,55 @@ declare(strict_types=1);
 
 namespace phpseclib4\File\CMS\EnvelopedData\KeyAgreeRecipient;
 
-use phpseclib4\Crypt\{EC, DH};
+use phpseclib4\Crypt\{EC, DH, Hash};
 use phpseclib4\Exception\UnsupportedAlgorithmException;
 use phpseclib4\File\ASN1\{Constructed, Maps};
 use phpseclib4\File\{ASN1, X509};
 use phpseclib4\File\CMS\EncryptedData;
 use phpseclib4\File\CMS\EnvelopedData\{DerivableKey, KeyAgreeRecipient, SearchableKey};
+use phpseclib4\File\Common\Traits\KeyDerivation;
+
+use function array_keys;
+use function count;
+use function is_array;
+use function is_string;
+use function pack;
+use function preg_match;
+use function str_starts_with;
 
 /**
  * @author  Jim Wigginton <terrafrost@php.net>
  * @implements \ArrayAccess<string, mixed>
  * @implements \Iterator<string, mixed>
  */
-class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Countable, \Iterator
+class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Countable, \Iterator, \Stringable
 {
-    use \phpseclib4\File\Common\Traits\KeyDerivation;
+    use KeyDerivation;
 
+    /**
+     * @var Constructed|array<string, mixed>
+     */
     public Constructed|array $encryptedKey;
     public EncryptedData $cms;
     public KeyAgreeRecipient $recipient;
-    /** @psalm-suppress PossiblyUnusedProperty */
-    public ?Constructed $parent;
-    /** @psalm-suppress PossiblyUnusedProperty */
+    public ?Constructed $parent = null;
     public int $depth = 0;
-    /** @psalm-suppress PossiblyUnusedProperty */
     public int|string $key;
 
+    /**
+     * @param Constructed|array<string, mixed> $key
+     */
     public function __construct(Constructed|array $key)
     {
         $this->encryptedKey = $key;
     }
 
+    /**
+     * @param string|array<string, mixed>|Constructed $encoded
+     */
     public static function load(string|array|Constructed $encoded): static
     {
-        $r = new \ReflectionClass(__CLASS__);
+        $r = new \ReflectionClass(static::class);
         $cms = $r->newInstanceWithoutConstructor();
         $cms->encryptedKey = is_string($encoded) ? static::loadString($encoded) : $encoded;
         return $cms;
@@ -58,14 +73,10 @@ class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Counta
 
     protected static function loadString(string $encoded): Constructed
     {
-        //ASN1::disableCacheInvalidation();
         $decoded = ASN1::decodeBER($encoded);
-        $temp = ASN1::map($decoded, Maps\RecipientEncryptedKey::MAP);
-        //ASN1::enableCacheInvalidation();
-        return $temp;
+        return ASN1::mapConstructed($decoded, Maps\RecipientEncryptedKey::MAP);
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function withKey(#[\SensitiveParameter] EC\PrivateKey $key): self
     {
         $private = &$key;
@@ -125,25 +136,22 @@ class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Counta
         if (!preg_match('#DH-(sha\d+)kdf-scheme$#', (string) $this->recipient['keyEncryptionAlgorithm']['algorithm'], $matches)) {
             throw new UnsupportedAlgorithmException($this->recipient['keyEncryptionAlgorithm']['algorithm'] . ' is not a supported algorithm');
         }
-        $hash = new \phpseclib4\Crypt\Hash($matches[1]);
+        $hash = new Hash($matches[1]);
         $kek = EncryptedData::ANSIX963KDF($secret, $length, $sharedInfo, $hash);
 
         $encryptedKey = (string) $this->encryptedKey['encryptedKey'];
-        if ($cekAlgo == 'id-alg-CMS3DESwrap') {
-            $cek = self::unwrapDES($kek, $encryptedKey);
+        if ($cekAlgo === 'id-alg-CMS3DESwrap') {
+            $cek = self::unwrap3DES($kek, $encryptedKey);
         } else {
             $iv = "\xa6\xa6\xa6\xa6\xa6\xa6\xa6\xa6";
             $cek = self::unwrapAES($kek, $iv, $encryptedKey);
         }
 
-        //if (!$this->cms instanceof Constructed) {
         $this->cms->cek = $cek;
-        //}
 
         return $this;
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
     public function matchesX509(X509 $x509): bool
     {
         return $x509->isIssuerOf($this->encryptedKey['rid'], ['keyAgreement']);
@@ -174,7 +182,6 @@ class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Counta
     public function &offsetGet(mixed $offset): mixed
     {
         $this->compile();
-        /** @psalm-suppress NonVariableReferenceReturn */
         return $this->encryptedKey[$offset];
     }
 
@@ -228,7 +235,9 @@ class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Counta
         return $this->encryptedKey->valid();
     }
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @return list<string>
+     */
     public function keys(): array
     {
         return $this->encryptedKey instanceof Constructed ? $this->encryptedKey->keys() : array_keys($this->encryptedKey);
@@ -239,12 +248,20 @@ class EncryptedKey implements DerivableKey, SearchableKey, \ArrayAccess, \Counta
         return $this->toString();
     }
 
+    public function toString(): string
+    {
+        return ASN1::encodeDER($this->encryptedKey, Maps\RecipientEncryptedKey::MAP);
+    }
+
     public function __debugInfo(): array
     {
         $this->compile();
         return $this->encryptedKey->__debugInfo();
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function toArray(bool $convertPrimitives = false): array
     {
         $this->compile();

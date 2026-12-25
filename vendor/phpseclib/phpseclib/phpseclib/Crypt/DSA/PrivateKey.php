@@ -20,6 +20,13 @@ use phpseclib4\File\Common\Signable;
 use phpseclib4\File\CSR;
 use phpseclib4\Math\BigInteger;
 
+use function function_exists;
+use function in_array;
+use function is_array;
+use function openssl_error_string;
+use function openssl_get_md_methods;
+use function openssl_sign;
+
 /**
  * DSA Private Key
  *
@@ -62,9 +69,11 @@ final class PrivateKey extends DSA implements Common\PrivateKey
 
         $key = $type::savePublicKey($this->p, $this->q, $this->g, $this->y);
 
-        return DSA::loadFormat('PKCS8', $key)
+        $key = DSA::loadFormat('PKCS8', $key)
             ->withHash($this->hash->getHash())
             ->withSignatureFormat($this->shortFormat);
+        $key->format = $this->format;
+        return $key; // @phpstan-ignore return.type (This fixed PKCS8 public-key encoding reloads as DSA\PublicKey.)
     }
 
     /**
@@ -96,12 +105,12 @@ final class PrivateKey extends DSA implements Common\PrivateKey
         }
 
         if (function_exists('openssl_get_md_methods') && self::$forcedEngine !== 'PHP') {
-            if (in_array($this->hash->getHash(), openssl_get_md_methods())) {
+            if (in_array($this->hash->getHash(), openssl_get_md_methods(), true)) {
                 $signature = '';
                 $result = openssl_sign($message, $signature, $this->withPassword()->toString('PKCS8'), $this->hash->getHash());
 
                 if ($result) {
-                    if ($this->shortFormat == 'ASN1') {
+                    if ($this->shortFormat === 'ASN1') {
                         if ($source instanceof Signable) {
                             $source->setSignature($signature);
                         }
@@ -133,12 +142,12 @@ final class PrivateKey extends DSA implements Common\PrivateKey
 
         while (true) {
             $k = BigInteger::randomRange(self::$one, $this->q->subtract(self::$one));
-            $r = $this->g->powMod($k, $this->p);
+            $r = $this->g->powMod(self::padNonce($k, $this->q), $this->p);
             [, $r] = $r->divide($this->q);
             if ($r->equals(self::$zero)) {
                 continue;
             }
-            $kinv = $k->modInverse($this->q);
+            $kinv = self::invertNonce($k, $this->q);
             $temp = $h->add($this->x->multiply($r));
             $temp = $kinv->multiply($temp);
             [, $s] = $temp->divide($this->q);
@@ -146,22 +155,6 @@ final class PrivateKey extends DSA implements Common\PrivateKey
                 break;
             }
         }
-
-        // the following is an RFC6979 compliant implementation of deterministic DSA
-        // it's unused because it's mainly intended for use when a good CSPRNG isn't
-        // available. if phpseclib's CSPRNG isn't good then even key generation is
-        // suspect
-        /*
-        $h1 = $this->hash->hash($message);
-        $k = $this->computek($h1);
-        $r = $this->g->powMod($k, $this->p);
-        [, $r] = $r->divide($this->q);
-        $kinv = $k->modInverse($this->q);
-        $h1 = $this->bits2int($h1);
-        $temp = $h1->add($this->x->multiply($r));
-        $temp = $kinv->multiply($temp);
-        [, $s] = $temp->divide($this->q);
-        */
 
         $signature = $format::save($r, $s);
         if ($source instanceof Signable) {
@@ -182,6 +175,9 @@ final class PrivateKey extends DSA implements Common\PrivateKey
         return $type::savePrivateKey($this->p, $this->q, $this->g, $this->y, $this->x, $this->password, $options);
     }
 
+    /**
+     * @return array{p: BigInteger, q: BigInteger, g: BigInteger, y: BigInteger, x: BigInteger}
+     */
     public function toArray(): array
     {
         $this->y ??= $this->g->powMod($this->x, $this->p);

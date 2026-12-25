@@ -30,36 +30,28 @@ use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\{Element, Maps};
 use phpseclib4\Math\BigInteger;
 
+use function str_contains;
+use function str_replace;
+
 /**
  * PKCS#8 Formatted RSA-PSS Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PSS extends Progenitor
 {
     /**
-     * OID Name
-     *
      * @var string
      */
     public const OID_NAME = 'id-RSASSA-PSS';
 
     /**
-     * OID Value
-     *
      * @var string
      */
     public const OID_VALUE = '1.2.840.113549.1.1.10';
 
-    /**
-     * OIDs loaded
-     */
     private static bool $oidsLoaded = false;
 
-    /**
-     * Initialize static variables
-     */
     private static function initialize_static_variables(): void
     {
         if (!self::$oidsLoaded) {
@@ -70,6 +62,25 @@ abstract class PSS extends Progenitor
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     isPublicKey: bool,
+     *     modulus: BigInteger,
+     *     publicExponent: BigInteger,
+     *     privateExponent?: BigInteger,
+     *     primes?: array<int, BigInteger>,
+     *     exponents?: array<int, BigInteger>,
+     *     coefficients?: array<int, BigInteger>,
+     *     hash: string,
+     *     MGFHash: string,
+     *     saltLength?: int,
+     *     meta?: array{
+     *         algorithm: string,
+     *         cipher?: ASN1\Types\OID,
+     *         keyDerivationFunc?: ASN1\Types\OID,
+     *         prf?: ASN1\Types\OID|string,
+     *     },
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -86,14 +97,10 @@ abstract class PSS extends Progenitor
         $key = parent::load($key, $password);
 
         if (isset($key['privateKey'])) {
-            if (!isset($components['isPublicKey'])) {
-                $components['isPublicKey'] = false;
-            }
+            $components['isPublicKey'] ??= false;
             $type = 'private';
         } else {
-            if (!isset($components['isPublicKey'])) {
-                $components['isPublicKey'] = true;
-            }
+            $components['isPublicKey'] ??= true;
             $type = 'public';
         }
 
@@ -117,9 +124,7 @@ abstract class PSS extends Progenitor
             ];
         }
 
-        if (!isset($params['hashAlgorithm']['algorithm'])) {
-            $params['hashAlgorithm']['algorithm'] = 'id-sha1';
-        }
+        $params['hashAlgorithm']['algorithm'] ??= 'id-sha1';
 
         $result['hash'] = str_replace('id-', '', (string) $params['hashAlgorithm']['algorithm']);
         $result['MGFHash'] = str_replace('id-', '', (string) $params['maskGenAlgorithm']['parameters']['algorithm']);
@@ -136,6 +141,21 @@ abstract class PSS extends Progenitor
 
     /**
      * Convert a private key to the appropriate format.
+     *
+     * @param array<int, BigInteger> $primes
+     * @param array<int, BigInteger> $exponents
+     * @param array<int, BigInteger> $coefficients
+     * @param array{
+     *     hash?: string,
+     *     MGFHash?: string,
+     *     saltLength?: int,
+     *     binary?: bool,
+     *     encryptionAlgorithm?: string,
+     *     encryptionScheme?: string,
+     *     PRF?: string,
+     *     iterationCount?: int,
+     *     ...
+     * } $options
      */
     public static function savePrivateKey(
         BigInteger $n,
@@ -162,6 +182,14 @@ abstract class PSS extends Progenitor
 
     /**
      * Convert a public key to the appropriate format
+     *
+     * @param array{
+     *     hash?: string,
+     *     MGFHash?: string,
+     *     saltLength?: int,
+     *     binary?: bool,
+     *     ...
+     * } $options
      */
     public static function savePublicKey(BigInteger $n, BigInteger $e, array $options = []): string
     {
@@ -179,6 +207,8 @@ abstract class PSS extends Progenitor
 
     /**
      * Encodes PSS parameters
+     *
+     * @param array{hash?: string, MGFHash?: string, saltLength?: int, ...} $options
      */
     public static function savePSSParams(array $options): Element
     {
@@ -201,10 +231,10 @@ abstract class PSS extends Progenitor
             'trailerField' => new BigInteger(1),
         ];
         if (isset($options['hash'])) {
-            $params['hashAlgorithm']['algorithm'] = 'id-' . $options['hash'];
+            $params['hashAlgorithm']['algorithm'] = 'id-' . str_replace('-', '/', $options['hash']);
         }
         if (isset($options['MGFHash'])) {
-            $temp = ['algorithm' => 'id-' . $options['MGFHash']];
+            $temp = ['algorithm' => 'id-' . str_replace('-', '/', $options['MGFHash'])];
             $temp = ASN1::encodeDER($temp, Maps\HashAlgorithm::MAP);
             $params['maskGenAlgorithm'] = [
                 'algorithm' => 'id-mgf1',

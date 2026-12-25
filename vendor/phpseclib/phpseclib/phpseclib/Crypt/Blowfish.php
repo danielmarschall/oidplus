@@ -84,7 +84,7 @@
  *
  * # Credit
  *
- * phpseclib's bcrypt implementation is based losely off of OpenSSH's implementation:
+ * phpseclib's bcrypt implementation is based loosely off of OpenSSH's implementation:
  *
  * https://github.com/openssh/openssh-portable/blob/master/openbsd-compat/bcrypt_pbkdf.c
  *
@@ -117,6 +117,18 @@ namespace phpseclib4\Crypt;
 use phpseclib4\Crypt\Common\BlockCipher;
 use phpseclib4\Exception\{BadConfigurationException, LengthException};
 
+use function array_map;
+use function array_values;
+use function count;
+use function defined;
+use function hash;
+use function intval;
+use function is_float;
+use function pack;
+use function sprintf;
+use function substr;
+use function unpack;
+
 /**
  * Pure-PHP implementation of Blowfish.
  *
@@ -137,7 +149,7 @@ class Blowfish extends BlockCipher
      *
      * S-Box
      *
-     * @var int[]
+     * @var array<int, int|float>
      */
     private static array $sbox = [
         0xd1310ba6, 0x98dfb5ac, 0x2ffd72db, 0xd01adfb7, 0xb8e1afed, 0x6a267e96, 0xba7c9045, 0xf12c7f99,
@@ -276,7 +288,7 @@ class Blowfish extends BlockCipher
     /**
      * P-Array consists of 18 32-bit subkeys
      *
-     * @var int[]
+     * @var array<int, int|float>
      */
     private static array $parray = [
         0x243f6a88, 0x85a308d3, 0x13198a2e, 0x03707344, 0xa4093822, 0x299f31d0,
@@ -330,13 +342,13 @@ class Blowfish extends BlockCipher
     /**
      * Test for engine validity
      *
-     * This is mainly just a wrapper to set things up for \phpseclib4\Crypt\Common\SymmetricKey::isValidEngine()
+     * This is mainly just a wrapper to set things up for Common\SymmetricKey::isValidEngine()
      *
      * @see Common\SymmetricKey::isValidEngine()
      */
     protected function isValidEngineHelper(int $engine): bool
     {
-        if ($engine == self::ENGINE_OPENSSL) {
+        if ($engine === self::ENGINE_OPENSSL) {
             if ($this->key_length < 16) {
                 return false;
             }
@@ -402,9 +414,6 @@ class Blowfish extends BlockCipher
         }
     }
 
-    /**
-     * Initialize Static Variables
-     */
     protected static function initialize_static_variables(): void
     {
         if (is_float(self::$sbox[0x200])) {
@@ -418,7 +427,7 @@ class Blowfish extends BlockCipher
     /**
      * bcrypt
      */
-    private static function bcrypt_hash(string $sha2pass, string $sha2salt): string
+    private static function bcrypt_hash(#[\SensitiveParameter] string $sha2pass, string $sha2salt): string
     {
         $p = self::$parray;
         $sbox = self::$sbox;
@@ -453,7 +462,7 @@ class Blowfish extends BlockCipher
     ): string {
         self::initialize_static_variables();
 
-        if (PHP_INT_SIZE == 4) {
+        if (PHP_INT_SIZE === 4) {
             throw new BadConfigurationException('bcrypt is far too slow to be practical on 32-bit versions of PHP');
         }
 
@@ -592,7 +601,7 @@ class Blowfish extends BlockCipher
         $l = $in[1];
         $r = $in[2];
 
-        [$r, $l] = PHP_INT_SIZE == 4 ?
+        [$r, $l] = PHP_INT_SIZE === 4 ?
             self::encryptBlockHelperSlow($l, $r, $sb, $p) :
             self::encryptBlockHelperFast($l, $r, $sb, $p);
 
@@ -691,7 +700,6 @@ class Blowfish extends BlockCipher
      * Setup the performance-optimized function for de/encrypt()
      *
      * @see Common\SymmetricKey::setup()
-     * @psalm-suppress PossiblyUnusedMethod
      */
     protected function setupInlineCrypt(): void
     {

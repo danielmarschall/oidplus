@@ -15,13 +15,42 @@ declare(strict_types=1);
 
 namespace phpseclib4\Math\BigInteger\Engines;
 
-use phpseclib4\Exception\BadConfigurationException;
+use phpseclib4\Exception\{
+    BadConfigurationException,
+    DivisionByZeroException,
+    InvalidArgumentException
+};
+
+use function abs;
+use function chr;
+use function extension_loaded;
+use function gmp_abs;
+use function gmp_cmp;
+use function gmp_div_qr;
+use function gmp_export;
+use function gmp_gcd;
+use function gmp_gcdext;
+use function gmp_import;
+use function gmp_init;
+use function gmp_invert;
+use function gmp_nextprime;
+use function gmp_prob_prime;
+use function gmp_root;
+use function gmp_scan1;
+use function gmp_setbit;
+use function gmp_sign;
+use function gmp_strval;
+use function gmp_testbit;
+use function ltrim;
+use function str_pad;
+use function str_repeat;
+use function strlen;
+use function substr;
 
 /**
  * GMP Engine.
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 class GMP extends Engine
 {
@@ -56,16 +85,12 @@ class GMP extends Engine
     }
 
     /**
-     * Default constructor
-     *
      * @param int|string|\GMP $x integer Base-10 number or base-$base number if $base set.
      * @see parent::__construct()
      */
     public function __construct(int|string|\GMP $x = 0, int $base = 10)
     {
-        if (!isset(static::$isValidEngine[static::class])) {
-            static::$isValidEngine[static::class] = self::isValidEngine();
-        }
+        static::$isValidEngine[static::class] ??= self::isValidEngine();
         if (!static::$isValidEngine[static::class]) {
             throw new BadConfigurationException('GMP is not setup correctly on this system');
         }
@@ -142,7 +167,7 @@ class GMP extends Engine
             return $this->toBytesHelper();
         }
 
-        if (gmp_cmp($this->value, gmp_init(0)) == 0) {
+        if (gmp_cmp($this->value, gmp_init(0)) === 0) {
             return $this->precision > 0 ? str_repeat(chr(0), ($this->precision + 1) >> 3) : '';
         }
 
@@ -198,13 +223,17 @@ class GMP extends Engine
      */
     public function divide(GMP $y): array
     {
+        if (!gmp_sign($y->value)) {
+            throw new DivisionByZeroException('Division by zero');
+        }
+
         $quotient = new self();
         $remainder = new self();
 
         [$quotient->value, $remainder->value] = gmp_div_qr($this->value, $y->value);
 
         if (gmp_sign($remainder->value) < 0) {
-            $remainder->value = $remainder->value + gmp_abs($y->value);
+            $remainder->value += gmp_abs($y->value);
         }
 
         return [$this->normalize($quotient), $this->normalize($remainder)];
@@ -229,7 +258,10 @@ class GMP extends Engine
      */
     public function compare(GMP $y): int
     {
-        return $this->value <=> $y->value;
+        // On PHP < 8.5 with MPIR (Windows builds), GMP's <=> / gmp_cmp() can return
+        // values other than -1/0/1 (e.g. gmp_init(1) <=> gmp_init(-1) === 2).
+        // See https://bugs.php.net/bug.php?id=75192 and php/php-src#16685.
+        return gmp_cmp($this->value, $y->value) <=> 0;
     }
 
     /**
@@ -373,6 +405,7 @@ class GMP extends Engine
      */
     public function modPow(GMP $e, GMP $n): ?GMP
     {
+        // @phpstan-ignore return.type (The shared Engine helper loses the GMP operand/provider family; null is preserved.)
         return $this->powModOuter($e, $n);
     }
 
@@ -383,6 +416,7 @@ class GMP extends Engine
      */
     public function powMod(GMP $e, GMP $n): ?GMP
     {
+        // @phpstan-ignore return.type (The shared Engine helper loses the GMP operand/provider family; null is preserved.)
         return $this->powModOuter($e, $n);
     }
 
@@ -396,8 +430,6 @@ class GMP extends Engine
     }
 
     /**
-     * Normalize
-     *
      * Removes leading zeros and truncates (if necessary) to maintain the appropriate precision
      */
     protected function normalize(GMP $result): GMP
@@ -405,12 +437,12 @@ class GMP extends Engine
         $result->precision = $this->precision;
         $result->bitmask = $this->bitmask;
 
-        if (isset($result->bitmask)) {
+        if ($result->bitmask !== null) {
             $flip = $result->value < 0;
             if ($flip) {
                 $result->value = -$result->value;
             }
-            $result->value = $result->value & $result->bitmask->value;
+            $result->value &= $result->bitmask->value;
             if ($flip) {
                 $result->value = -$result->value;
             }
@@ -421,8 +453,6 @@ class GMP extends Engine
 
     /**
      * Performs some post-processing for randomRangePrime
-     *
-     * @psalm-suppress UndefinedPropertyFetch
      */
     protected static function randomRangePrimeInner(Engine $x, Engine $min, Engine $max): ?GMP
     {
@@ -436,6 +466,7 @@ class GMP extends Engine
             $x = new self($x->value - 1);
         }
 
+        // @phpstan-ignore argument.type, argument.type (This GMP-specific recursive path receives and constructs only GMP-family candidates and bounds.)
         return self::randomRangePrime($min, $x);
     }
 
@@ -446,6 +477,7 @@ class GMP extends Engine
      */
     public static function randomRangePrime(GMP $min, GMP $max): ?GMP
     {
+        // @phpstan-ignore return.type (The shared Engine helper loses the GMP bounds/candidate family; null is preserved.)
         return self::randomRangePrimeOuter($min, $max);
     }
 
@@ -460,6 +492,7 @@ class GMP extends Engine
      */
     public static function randomRange(GMP $min, GMP $max): GMP
     {
+        // @phpstan-ignore return.type (The shared Engine helper loses the GMP bound/constructed-result family.)
         return self::randomRangeHelper($min, $max);
     }
 
@@ -480,7 +513,7 @@ class GMP extends Engine
      */
     protected function testPrimality(int $t): bool
     {
-        return gmp_prob_prime($this->value, $t) != 0;
+        return gmp_prob_prime($this->value, $t) !== 0;
     }
 
     /**
@@ -531,8 +564,6 @@ class GMP extends Engine
     }
 
     /**
-     * Create Recurring Modulo Function
-     *
      * Sometimes it may be desirable to do repeated modulos with the same number outside of
      * modular exponentiation
      */
@@ -549,14 +580,15 @@ class GMP extends Engine
      */
     public static function scan1divide(GMP $r): int
     {
+        if (!gmp_sign($r->value)) {
+            throw new InvalidArgumentException('Zero has no set bits');
+        }
+
         $s = gmp_scan1($r->value, 0);
         $r->value >>= $s;
         return $s;
     }
 
-    /**
-     * Is Odd?
-     */
     public function isOdd(): bool
     {
         return gmp_testbit($this->value, 0);
@@ -565,22 +597,17 @@ class GMP extends Engine
     /**
      * Tests if a bit is set
      */
-    public function testBit($x): bool
+    public function testBit(int $x): bool
     {
         return gmp_testbit($this->value, $x);
     }
 
-    /**
-     * Is Negative?
-     */
     public function isNegative(): bool
     {
-        return gmp_sign($this->value) == -1;
+        return gmp_sign($this->value) === -1;
     }
 
     /**
-     * Negate
-     *
      * Given $k, returns -$k
      */
     public function negate(): GMP

@@ -15,13 +15,23 @@ namespace phpseclib4\Crypt\RSA;
 
 use phpseclib4\Crypt\{Common, RSA, RSA\PrivateKey};
 use phpseclib4\Exception\{
-    BadConfigurationException,
     KeyConstraintException,
     LengthException,
     UnexpectedValueException,
     UnsupportedAlgorithmException
 };
 use phpseclib4\Math\BigInteger;
+
+use function boolval;
+use function chr;
+use function hash_equals;
+use function is_array;
+use function random_bytes;
+use function str_repeat;
+use function str_replace;
+use function strlen;
+use function strspn;
+use function substr;
 
 /**
  * RSA Public Key
@@ -32,17 +42,12 @@ final class PublicKey extends RSA implements Common\PublicKey
 {
     use Common\Traits\Fingerprint;
 
-    /**
-     * Exponentiate
-     */
     private function exponentiate(BigInteger $x): BigInteger
     {
         return $x->modPow($this->exponent, $this->modulus);
     }
 
     /**
-     * RSAVP1
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-5.2.2 RFC3447#section-5.2.2}.
      */
     private function rsavp1(BigInteger $s): BigInteger
@@ -54,15 +59,13 @@ final class PublicKey extends RSA implements Common\PublicKey
     }
 
     /**
-     * RSASSA-PKCS1-V1_5-VERIFY
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-8.2.2 RFC3447#section-8.2.2}.
      */
     private function rsassa_pkcs1_v1_5_verify(string $m, string $s): bool
     {
         // Length checking
 
-        if (strlen($s) != $this->k) {
+        if (strlen($s) !== $this->k) {
             return false;
         }
 
@@ -85,16 +88,16 @@ final class PublicKey extends RSA implements Common\PublicKey
         try {
             $em2 = $this->emsa_pkcs1_v1_5_encode($m, $this->k);
             $r1 = hash_equals($em, $em2);
-        } catch (LengthException $e) {
+        } catch (LengthException) {
             $exception = true;
         }
 
         try {
             $em3 = $this->emsa_pkcs1_v1_5_encode_without_null($m, $this->k);
             $r2 = hash_equals($em, $em3);
-        } catch (LengthException $e) {
+        } catch (LengthException) {
             $exception = true;
-        } catch (UnsupportedAlgorithmException $e) {
+        } catch (UnsupportedAlgorithmException) {
             $r2 = false;
         }
 
@@ -103,12 +106,11 @@ final class PublicKey extends RSA implements Common\PublicKey
         }
 
         // Compare
+        // @phpstan-ignore variable.undefined, variable.undefined (A LengthException sets $exception, which throws above; reaching this line means both encode attempts completed their assignments.)
         return boolval($r1 | $r2);
     }
 
     /**
-     * EMSA-PSS-VERIFY
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-9.1.2 RFC3447#section-9.1.2}.
      */
     private function emsa_pss_verify(string $m, string $em, int $emBits): bool
@@ -117,7 +119,7 @@ final class PublicKey extends RSA implements Common\PublicKey
         // be output.
 
         $emLen = ($emBits + 7) >> 3; // ie. ceil($emBits / 8);
-        $sLen = static::$autoSaltLength ? 0 : ($this->sLen ?? $this->hLen);
+        $sLen = self::$autoSaltLength ? 0 : ($this->sLen ?? $this->hLen);
 
         $mHash = $this->hash->hash($m);
         if ($emLen < $this->hLen + $sLen + 2) {
@@ -140,10 +142,10 @@ final class PublicKey extends RSA implements Common\PublicKey
 
         // PS is a run of zero bytes terminated by a single 0x01
         $psLen = strspn($db, "\0");
-        if ($psLen == strlen($db) || $db[$psLen] != chr(0x01)) {
+        if ($psLen === strlen($db) || $db[$psLen] != chr(0x01)) {
             return false;
         }
-        if (!static::$autoSaltLength && $psLen != $emLen - $this->hLen - $sLen - 2) {
+        if (!self::$autoSaltLength && $psLen !== $emLen - $this->hLen - $sLen - 2) {
             return false;
         }
 
@@ -154,15 +156,13 @@ final class PublicKey extends RSA implements Common\PublicKey
     }
 
     /**
-     * RSASSA-PSS-VERIFY
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-8.1.2 RFC3447#section-8.1.2}.
      */
     private function rsassa_pss_verify(string $m, string $s): bool
     {
         // Length checking
 
-        if (strlen($s) != $this->k) {
+        if (strlen($s) !== $this->k) {
             return false;
         }
 
@@ -206,11 +206,9 @@ final class PublicKey extends RSA implements Common\PublicKey
     }
 
     /**
-     * RSAES-PKCS1-V1_5-ENCRYPT
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-7.2.1 RFC3447#section-7.2.1}.
      */
-    private function rsaes_pkcs1_v1_5_encrypt(string $m): string
+    private function rsaes_pkcs1_v1_5_encrypt(#[\SensitiveParameter] string $m): string
     {
         $mLen = strlen($m);
 
@@ -224,8 +222,7 @@ final class PublicKey extends RSA implements Common\PublicKey
 
         $psLen = $this->k - $mLen - 3;
         $ps = '';
-        while (strlen($ps) != $psLen) {
-            /** @psalm-suppress InvalidArgument */
+        while (strlen($ps) !== $psLen) {
             $temp = random_bytes($psLen - strlen($ps));
             $temp = str_replace("\x00", '', $temp);
             $ps .= $temp;
@@ -236,20 +233,17 @@ final class PublicKey extends RSA implements Common\PublicKey
         // RSA encryption
         $m = $this->os2ip($em);
         $c = $this->rsaep($m);
-        $c = $this->i2osp($c, $this->k);
 
         // Output the ciphertext C
 
-        return $c;
+        return $this->i2osp($c, $this->k);
     }
 
     /**
-     * RSAES-OAEP-ENCRYPT
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-7.1.1 RFC3447#section-7.1.1} and
      * {http://en.wikipedia.org/wiki/Optimal_Asymmetric_Encryption_Padding OAES}.
      */
-    private function rsaes_oaep_encrypt(string $m): string
+    private function rsaes_oaep_encrypt(#[\SensitiveParameter] string $m): string
     {
         $mLen = strlen($m);
 
@@ -278,19 +272,16 @@ final class PublicKey extends RSA implements Common\PublicKey
 
         $m = $this->os2ip($em);
         $c = $this->rsaep($m);
-        $c = $this->i2osp($c, $this->k);
 
         // Output the ciphertext C
 
-        return $c;
+        return $this->i2osp($c, $this->k);
     }
 
     /**
-     * RSAEP
-     *
      * See {@link http://tools.ietf.org/html/rfc3447#section-5.1.1 RFC3447#section-5.1.1}.
      */
-    private function rsaep(BigInteger $m): BigInteger
+    private function rsaep(#[\SensitiveParameter] BigInteger $m): BigInteger
     {
         if ($m->compare(self::$zero) < 0 || $m->compare($this->modulus) > 0) {
             throw new LengthException('Message representative out of range');
@@ -303,7 +294,7 @@ final class PublicKey extends RSA implements Common\PublicKey
      *
      * Doesn't use padding and is not recommended.
      */
-    private function raw_encrypt(string $m): string
+    private function raw_encrypt(#[\SensitiveParameter] string $m): string
     {
         if (strlen($m) > $this->k) {
             throw new KeyConstraintException('Message too long');

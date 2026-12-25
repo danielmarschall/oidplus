@@ -15,13 +15,21 @@ declare(strict_types=1);
 
 namespace phpseclib4\Math\BigInteger\Engines;
 
+use function array_pop;
+use function end;
+use function ord;
+use function reset;
+use function str_pad;
+use function strlen;
+use function substr;
+use function unpack;
+
 /**
  * Pure-PHP 64-bit Engine.
  *
  * Uses 64-bit integers if int size is 8 bits
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 class PHP64 extends PHP
 {
@@ -51,7 +59,7 @@ class PHP64 extends PHP
      */
     protected function initialize(int $base): void
     {
-        if ($base != 256 && $base != -256) {
+        if ($base !== 256 && $base !== -256) {
             parent::initialize($base);
             return;
         }
@@ -67,17 +75,18 @@ class PHP64 extends PHP
         while (true) {
             $i -= 4;
             if ($i < 0) {
-                if ($i == -4) {
+                if ($i === -4) {
                     break;
                 }
                 $val = substr($val, 0, 4 + $i);
                 $val = str_pad($val, 4, "\0", STR_PAD_LEFT);
-                if ($val == "\0\0\0\0") {
+                if ($val === "\0\0\0\0") {
                     break;
                 }
                 $i = 0;
             }
             [, $digit] = unpack('N', substr($val, $i, 4));
+            // phpcs:ignore SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly -- the JIT in PHP 8.4 to 8.6 miscalculates $shift if count() is imported
             $step = count($vals) & 7;
             if (!$step) {
                 $digit &= static::MAX_DIGIT;
@@ -160,6 +169,7 @@ class PHP64 extends PHP
      */
     public function modInverse(PHP64 $n): ?PHP64
     {
+        // @phpstan-ignore return.type (The shared Engine helper preserves the PHP64 operand family; null represents a non-invertible value.)
         return $this->modInverseHelper($n);
     }
 
@@ -167,10 +177,11 @@ class PHP64 extends PHP
      * Calculates modular inverses.
      *
      * Say you have (30 mod 17 * x mod 17) mod 17 == 1.  x can be found using modular inverses.
-     * @return PHP64[]
+     * @return array{gcd: PHP64, x: PHP64, y: PHP64}
      */
     public function extendedGCD(PHP64 $n): array
     {
+        // @phpstan-ignore return.type (The shared helper clones PHP64 operands and creates its working values via late static binding.)
         return $this->extendedGCDHelper($n);
     }
 
@@ -237,7 +248,7 @@ class PHP64 extends PHP
      */
     public function equals(PHP64 $x): bool
     {
-        return $this->value === $x->value && $this->is_negative == $x->is_negative;
+        return $this->value === $x->value && $this->is_negative === $x->is_negative;
     }
 
     /**
@@ -245,6 +256,7 @@ class PHP64 extends PHP
      */
     public function modPow(PHP64 $e, PHP64 $n): ?PHP64
     {
+        // @phpstan-ignore return.type (The shared Engine helper preserves the PHP64 operands and nullable result.)
         return $this->powModOuter($e, $n);
     }
 
@@ -255,6 +267,7 @@ class PHP64 extends PHP
      */
     public function powMod(PHP64 $e, PHP64 $n): ?PHP64
     {
+        // @phpstan-ignore return.type (The shared Engine helper preserves the PHP64 operands and nullable result.)
         return $this->powModOuter($e, $n);
     }
 
@@ -265,6 +278,7 @@ class PHP64 extends PHP
      */
     public static function randomRangePrime(PHP64 $min, PHP64 $max): ?PHP64
     {
+        // @phpstan-ignore return.type (Both bounds and candidates stay in the PHP64 family; null means no prime was found.)
         return self::randomRangePrimeOuter($min, $max);
     }
 
@@ -279,6 +293,7 @@ class PHP64 extends PHP
      */
     public static function randomRange(PHP64 $min, PHP64 $max): PHP64
     {
+        // @phpstan-ignore return.type (The shared helper returns an input bound or constructs results using this PHP64 class.)
         return self::randomRangeHelper($min, $max);
     }
 
@@ -287,6 +302,7 @@ class PHP64 extends PHP
      */
     public function pow(PHP64 $n): PHP64
     {
+        // @phpstan-ignore return.type (The PHP helper clones this PHP64 receiver or constructs PHP64 multiplication results.)
         return $this->powHelper($n);
     }
 

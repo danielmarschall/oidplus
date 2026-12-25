@@ -17,21 +17,33 @@ declare(strict_types=1);
 namespace phpseclib4\Math;
 
 use phpseclib4\Common\Functions\Strings;
-use phpseclib4\Exception\ResourceLimitException;
+use phpseclib4\Exception\{ResourceLimitException, UnsupportedValueException};
 use phpseclib4\Math\BinaryField\Integer;
 use phpseclib4\Math\Common\FiniteField;
+
+use function array_shift;
+use function ceil;
+use function chr;
+use function function_exists;
+use function gmp_import;
+use function gmp_strval;
+use function ltrim;
+use function ord;
+use function rtrim;
+use function str_pad;
+use function str_repeat;
+use function strlen;
+use function strrev;
+use function substr;
+use function substr_replace;
 
 /**
  * Binary Finite Fields
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 class BinaryField extends FiniteField
 {
-    /**
-     * Instance Counter
-     */
     private static int $instanceCounter = 0;
 
     /**
@@ -39,11 +51,8 @@ class BinaryField extends FiniteField
      */
     protected int $instanceID;
 
-    private BigInteger $randomMax;
+    private readonly BigInteger $randomMax;
 
-    /**
-     * Default constructor
-     */
     public function __construct(int ...$indices)
     {
         $m = array_shift($indices);
@@ -56,6 +65,16 @@ class BinaryField extends FiniteField
                 avoid denial of service and/or buffer overflow attacks" */
             throw new ResourceLimitException('Degrees larger than 571 are not supported');
         }
+        // the other exponents index into a string of m + 1 characters: one past the end grows
+        // the string to that length (2^63 bytes for an exponent from a key that saturates (int))
+        if ($m < 1) {
+            throw new UnsupportedValueException('The degree must be at least 1');
+        }
+        foreach ($indices as $index) {
+            if ($index < 0 || $index >= $m) {
+                throw new UnsupportedValueException('The exponents of the reduction polynomial must be between 0 and the degree');
+            }
+        }
         $val = str_repeat('0', $m) . '1';
         foreach ($indices as $index) {
             $val[$index] = '1';
@@ -65,7 +84,7 @@ class BinaryField extends FiniteField
         $mStart = 2 * $m - 2;
         $t = (int) ceil($m / 8);
         $finalMask = chr((1 << ($m % 8)) - 1);
-        if ($finalMask == "\0") {
+        if ($finalMask === "\0") {
             $finalMask = "\xFF";
         }
         $bitLen = $mStart + 1;
@@ -81,7 +100,9 @@ class BinaryField extends FiniteField
 
         // implements algorithm 2.40 (in section 2.3.5) in "Guide to Elliptic Curve Cryptography"
         // with W = 8
-        $reduce = function (string $c) use ($u, $mStart, $m, $t, $finalMask, $pad, $h): string {
+        // static so that the closure doesn't capture $this: Integer::$reduce holding a
+        // reference to this BinaryField would keep it (and its cache entries) alive forever
+        $reduce = static function (string $c) use ($u, $mStart, $m, $t, $finalMask, $pad, $h): string {
             $c = str_pad($c, $pad, "\0", STR_PAD_LEFT);
             for ($i = $mStart; $i >= $m;) {
                 $g = $h >> 3;
@@ -103,13 +124,14 @@ class BinaryField extends FiniteField
                 }
             }
             $c = substr($c, -$t);
-            if (strlen($c) == $t) {
+            if (strlen($c) === $t) {
                 $c[0] = $c[0] & $finalMask;
             }
             return ltrim($c, "\0");
         };
 
         $this->instanceID = self::$instanceCounter++;
+        Integer::setField($this->instanceID, $this);
         Integer::setModulo($this->instanceID, $modulo);
         Integer::setRecurringModuloFunction($this->instanceID, $reduce);
 
@@ -130,9 +152,7 @@ class BinaryField extends FiniteField
     public function randomInteger(): Integer
     {
         static $one;
-        if (!isset($one)) {
-            $one = new BigInteger(1);
-        }
+        $one ??= new BigInteger(1);
 
         return new Integer($this->instanceID, BigInteger::randomRange($one, $this->randomMax)->toBytes());
     }
@@ -182,5 +202,13 @@ class BinaryField extends FiniteField
         }
 
         return Strings::bin2bits($x);
+    }
+
+    /**
+     * Destructor
+     */
+    public function __destruct()
+    {
+        Integer::cleanupCache($this->instanceID);
     }
 }

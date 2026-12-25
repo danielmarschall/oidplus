@@ -58,6 +58,23 @@ use phpseclib4\Common\Functions\Strings;
 use phpseclib4\Crypt\Common\BlockCipher;
 use phpseclib4\Exception\{BadDecryptionException, InvalidStateException, LengthException};
 
+use function array_map;
+use function array_pop;
+use function array_reverse;
+use function array_values;
+use function extension_loaded;
+use function function_exists;
+use function is_string;
+use function max;
+use function openssl_decrypt;
+use function openssl_encrypt;
+use function pack;
+use function sodium_crypto_aead_aes256gcm_decrypt;
+use function sodium_crypto_aead_aes256gcm_encrypt;
+use function sodium_crypto_aead_aes256gcm_is_available;
+use function strlen;
+use function unpack;
+
 /**
  * Pure-PHP implementation of Rijndael.
  *
@@ -68,6 +85,7 @@ class Rijndael extends BlockCipher
     /**
      * The Key Schedule
      *
+     * @var list<int>
      * @see self::setup()
      */
     private array $w;
@@ -75,6 +93,7 @@ class Rijndael extends BlockCipher
     /**
      * The Inverse Key Schedule
      *
+     * @var list<int>
      * @see self::setup()
      */
     private array $dw;
@@ -88,6 +107,8 @@ class Rijndael extends BlockCipher
      *    of that, we'll just precompute it once.}
      *
      * @see self::setBlockLength()
+     *
+     * @var 4|5|6|7|8
      */
     private int $Nb = 4;
 
@@ -120,11 +141,15 @@ class Rijndael extends BlockCipher
 
     /**
      * Shift offsets
+     *
+     * @var array{int, int, int, int}
      */
     private array $c;
 
     /**
      * Holds the last used key- and block_size information
+     *
+     * @var array{key: string, key_length: int, block_size: int}
      */
     private array $kl;
 
@@ -142,17 +167,10 @@ class Rijndael extends BlockCipher
      */
     public function setKeyLength(int $length): void
     {
-        switch ($length) {
-            case 128:
-            case 160:
-            case 192:
-            case 224:
-            case 256:
-                $this->key_length = $length >> 3;
-                break;
-            default:
-                throw new LengthException('Key size of ' . $length . ' bits is not supported by this algorithm. Only keys of sizes 128, 160, 192, 224 or 256 bits are supported');
-        }
+        $this->key_length = match ($length) {
+            128, 160, 192, 224, 256 => $length >> 3,
+            default => throw new LengthException('Key size of ' . $length . ' bits is not supported by this algorithm. Only keys of sizes 128, 160, 192, 224 or 256 bits are supported'),
+        };
 
         parent::setKeyLength($length);
     }
@@ -208,9 +226,9 @@ class Rijndael extends BlockCipher
     /**
      * Test for engine validity
      *
-     * This is mainly just a wrapper to set things up for \phpseclib4\Crypt\Common\SymmetricKey::isValidEngine()
+     * This is mainly just a wrapper to set things up for Common\SymmetricKey::isValidEngine()
      *
-     * @see \phpseclib4\Crypt\Common\SymmetricKey::__construct()
+     * @see Common\SymmetricKey::__construct()
      */
     protected function isValidEngineHelper(int $engine): bool
     {
@@ -218,21 +236,19 @@ class Rijndael extends BlockCipher
             case self::ENGINE_LIBSODIUM:
                 return function_exists('sodium_crypto_aead_aes256gcm_is_available') &&
                        sodium_crypto_aead_aes256gcm_is_available() &&
-                       $this->mode == self::MODE_GCM &&
-                       $this->key_length == 32 &&
-                       $this->nonce && strlen($this->nonce) == 12 &&
-                       $this->block_size == 16;
+                       $this->mode === self::MODE_GCM &&
+                       $this->key_length === 32 &&
+                       $this->nonce && strlen($this->nonce) === 12 &&
+                       $this->block_size === 16;
             case self::ENGINE_OPENSSL_AEAD:
                 if (!extension_loaded('openssl')) {
                     return false;
                 }
-                $methods = openssl_get_cipher_methods();
-                return $this->mode == self::MODE_GCM &&
-                       version_compare(PHP_VERSION, '7.1.0', '>=') &&
-                       in_array('aes-' . $this->getKeyLength() . '-gcm', $methods) &&
-                       $this->block_size == 16;
+                return $this->mode === self::MODE_GCM &&
+                       self::isValidOpenSSLCipher('aes-' . $this->getKeyLength() . '-gcm') &&
+                       $this->block_size === 16;
             case self::ENGINE_OPENSSL:
-                if ($this->block_size != 16) {
+                if ($this->block_size !== 16) {
                     return false;
                 }
                 $this->cipher_name_openssl_ecb = 'aes-' . ($this->key_length << 3) . '-ecb';
@@ -315,7 +331,7 @@ class Rijndael extends BlockCipher
         $k = $c[2];
         $l = $c[3];
         while ($i < $Nb) {
-            $temp[$i] = ($state[$i] & (PHP_INT_SIZE == 8 ? 0xFF000000 : -16777216)) ^
+            $temp[$i] = ($state[$i] & (PHP_INT_SIZE === 8 ? 0xFF000000 : -16777216)) ^
                         ($state[$j] & 0x00FF0000) ^
                         ($state[$k] & 0x0000FF00) ^
                         ($state[$l] & 0x000000FF) ^
@@ -386,7 +402,7 @@ class Rijndael extends BlockCipher
         $l = $Nb - $c[3];
 
         while ($i < $Nb) {
-            $word = ($state[$i] & (PHP_INT_SIZE == 8 ? 0xFF000000 : -16777216)) |
+            $word = ($state[$i] & (PHP_INT_SIZE === 8 ? 0xFF000000 : -16777216)) |
                     ($state[$j] & 0x00FF0000) |
                     ($state[$k] & 0x0000FF00) |
                     ($state[$l] & 0x000000FF);
@@ -437,7 +453,9 @@ class Rijndael extends BlockCipher
 
         parent::setup();
 
-        if (is_string($this->iv) && strlen($this->iv) != $this->block_size) {
+        if (is_string($this->iv) && strlen($this->iv) !== $this->block_size) {
+            // parent::setup() completed before this subclass-specific validation.
+            $this->changed = true;
             throw new LengthException('The IV length (' . strlen($this->iv) . ') does not match the block size (' . $this->block_size . ')');
         }
     }
@@ -445,7 +463,7 @@ class Rijndael extends BlockCipher
     /**
      * Setup the key (expansion)
      *
-     * @see \phpseclib4\Crypt\Common\SymmetricKey::setupKey()
+     * @see Common\SymmetricKey::setupKey()
      */
     protected function setupKey(): void
     {
@@ -490,16 +508,16 @@ class Rijndael extends BlockCipher
         $length = $this->Nb * ($this->Nr + 1);
         for ($i = $this->Nk; $i < $length; $i++) {
             $temp = $w[$i - 1];
-            if ($i % $this->Nk == 0) {
+            if ($i % $this->Nk === 0) {
                 // according to <http://php.net/language.types.integer>, "the size of an integer is platform-dependent".
                 // on a 32-bit machine, it's 32-bits, and on a 64-bit machine, it's 64-bits. on a 32-bit machine,
                 // 0xFFFFFFFF << 8 == 0xFFFFFF00, but on a 64-bit machine, it equals 0xFFFFFFFF00. as such, doing 'and'
                 // with 0xFFFFFFFF (or 0xFFFFFF00) on a 32-bit machine is unnecessary, but on a 64-bit machine, it is.
-                $temp = PHP_INT_SIZE == 8 ? // rotWord
+                $temp = PHP_INT_SIZE === 8 ? // rotWord
                     (($temp << 8) & 0xFFFFFF00) | (($temp >> 24) & 0x000000FF) :
                     ($temp << 8) | (($temp >> 24) & 0x000000FF);
                 $temp = $this->subWord($temp) ^ $rcon[$i / $this->Nk];
-            } elseif ($this->Nk > 6 && $i % $this->Nk == 4) {
+            } elseif ($this->Nk > 6 && $i % $this->Nk === 4) {
                 $temp = $this->subWord($temp);
             }
             $w[$i] = $w[$i - $this->Nk] ^ $temp;
@@ -513,42 +531,41 @@ class Rijndael extends BlockCipher
         //        2. Apply InvMixColumn to all Round Keys except the first and the last one."
         // also, see fips-197.pdf#page=27, "5.3.5 Equivalent Inverse Cipher"
         [$dt0, $dt1, $dt2, $dt3] = $this->getInvTables();
-        $temp = $this->w = $this->dw = [];
+        $temp = $wRows = $dwRows = [];
         for ($i = $row = $col = 0; $i < $length; $i++, $col++) {
-            if ($col == $this->Nb) {
-                if ($row == 0) {
-                    $this->dw[0] = $this->w[0];
+            if ($col === $this->Nb) {
+                if ($row === 0) {
+                    $dwRows[0] = $wRows[0];
                 } else {
                     // subWord + invMixColumn + invSubWord = invMixColumn
                     $j = 0;
                     while ($j < $this->Nb) {
-                        $dw = $this->subWord($this->w[$row][$j]);
+                        $dw = $this->subWord($wRows[$row][$j]);
                         $temp[$j] = $dt0[$dw >> 24 & 0x000000FF] ^
                                     $dt1[$dw >> 16 & 0x000000FF] ^
                                     $dt2[$dw >>  8 & 0x000000FF] ^
                                     $dt3[$dw       & 0x000000FF];
                         $j++;
                     }
-                    $this->dw[$row] = $temp;
+                    $dwRows[$row] = $temp;
                 }
 
-                /** @psalm-suppress LoopInvalidation */
                 $col = 0;
                 $row++;
             }
-            $this->w[$row][$col] = $w[$i];
+            $wRows[$row][$col] = $w[$i];
         }
 
-        $this->dw[$row] = $this->w[$row];
+        $dwRows[$row] = $wRows[$row];
 
         // Converting to 1-dim key arrays (both ascending)
-        $this->dw = array_reverse($this->dw);
-        $w  = array_pop($this->w);
-        $dw = array_pop($this->dw);
-        foreach ($this->w as $r => $wr) {
+        $dwRows = array_reverse($dwRows);
+        $w  = array_pop($wRows);
+        $dw = array_pop($dwRows);
+        foreach ($wRows as $r => $wr) {
             foreach ($wr as $c => $wc) {
                 $w[]  = $wc;
-                $dw[] = $this->dw[$r][$c];
+                $dw[] = $dwRows[$r][$c];
             }
         }
         $this->w  = $w;
@@ -574,6 +591,7 @@ class Rijndael extends BlockCipher
     /**
      * Provides the mixColumns and sboxes tables
      *
+     * @return array{list<int>, list<int>, list<int>, list<int>, list<int>}
      * @see self::encryptBlock()
      * @see self::setupInlineCrypt()
      * @see self::subWord()
@@ -664,7 +682,7 @@ class Rijndael extends BlockCipher
      * @see self::decryptBlock()
      * @see self::setupInlineCrypt()
      * @see self::setupKey()
-     * @return array &$tables
+     * @return array{list<int>, list<int>, list<int>, list<int>, list<int>} &$tables
      */
     protected function &getInvTables(): array
     {
@@ -753,7 +771,6 @@ class Rijndael extends BlockCipher
      * Setup the performance-optimized function for de/encrypt()
      *
      * @see Common\SymmetricKey::setup()
-     * @psalm-suppress PossiblyUnusedMethod
      */
     protected function setupInlineCrypt(): void
     {
@@ -814,7 +831,7 @@ class Rijndael extends BlockCipher
         $encrypt_block .= '$in = pack("N*"' . "\n";
         for ($i = 0; $i < $Nb; ++$i) {
             $encrypt_block .= ',
-                ($' . $e . $i                   . ' & ' . (PHP_INT_SIZE == 8 ? 0xFF000000 : -16777216) . ') ^
+                ($' . $e . $i                   . ' & ' . (PHP_INT_SIZE === 8 ? 0xFF000000 : -16777216) . ') ^
                 ($' . $e . (($i + $c[1]) % $Nb) . ' &         0x00FF0000   ) ^
                 ($' . $e . (($i + $c[2]) % $Nb) . ' &         0x0000FF00   ) ^
                 ($' . $e . (($i + $c[3]) % $Nb) . ' &         0x000000FF   ) ^
@@ -870,7 +887,7 @@ class Rijndael extends BlockCipher
         $decrypt_block .= '$in = pack("N*"' . "\n";
         for ($i = 0; $i < $Nb; ++$i) {
             $decrypt_block .= ',
-                ($' . $e . $i .                         ' & ' . (PHP_INT_SIZE == 8 ? 0xFF000000 : -16777216) . ') ^
+                ($' . $e . $i .                         ' & ' . (PHP_INT_SIZE === 8 ? 0xFF000000 : -16777216) . ') ^
                 ($' . $e . (($Nb + $i - $c[1]) % $Nb) . ' &         0x00FF0000   ) ^
                 ($' . $e . (($Nb + $i - $c[2]) % $Nb) . ' &         0x0000FF00   ) ^
                 ($' . $e . (($Nb + $i - $c[3]) % $Nb) . ' &         0x000000FF   ) ^
@@ -930,10 +947,10 @@ class Rijndael extends BlockCipher
 
         switch ($this->engine) {
             case self::ENGINE_LIBSODIUM:
-                if (!isset($this->oldtag)) {
+                if ($this->oldtag === null) {
                     throw new InvalidStateException('Authentication Tag has not been set - call setTag() first');
                 }
-                if (strlen($this->oldtag) != 16) {
+                if (strlen($this->oldtag) !== 16) {
                     break;
                 }
                 $plaintext = sodium_crypto_aead_aes256gcm_decrypt($ciphertext . $this->oldtag, $this->aad, $this->nonce, $this->key);
@@ -943,7 +960,7 @@ class Rijndael extends BlockCipher
                 }
                 return $plaintext;
             case self::ENGINE_OPENSSL_AEAD:
-                if (!isset($this->oldtag)) {
+                if ($this->oldtag === null) {
                     throw new InvalidStateException('Authentication Tag has not been set - call setTag() first');
                 }
                 $plaintext = openssl_decrypt(

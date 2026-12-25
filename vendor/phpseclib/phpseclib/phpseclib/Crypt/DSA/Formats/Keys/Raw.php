@@ -20,18 +20,26 @@ namespace phpseclib4\Crypt\DSA\Formats\Keys;
 use phpseclib4\Exception\UnexpectedValueException;
 use phpseclib4\Math\BigInteger;
 
+use function array_intersect_key;
+
 /**
  * Raw DSA Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class Raw
 {
     /**
      * Break a public or private key down into its constituent components
      *
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array<BigInteger|array<int, BigInteger>> $key
+     * @return array{
+     *     p: BigInteger,
+     *     q: BigInteger,
+     *     g: BigInteger,
+     *     x?: BigInteger,
+     *     y?: BigInteger,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] array $key,

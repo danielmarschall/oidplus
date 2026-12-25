@@ -136,6 +136,31 @@ class OIDplusPagePublicRestApi extends OIDplusPagePluginPublic {
 			$out['text'] .= '    plugins: ['."\n";
 			$out['text'] .= '      SwaggerUIBundle.plugins.DownloadUrl'."\n";
 			$out['text'] .= '    ],'."\n";
+
+			// Force Swagger to use our color scheme!
+			/*
+			TODO: There seems to be an upstream Swagger UI development change proposing a proper configuration option:
+			theme: {
+			    defaultMode: "light"
+			}
+			However, I checked the released Swagger UI configuration sources, and this is not available in the versions I inspected. I would therefore use the onComplete workaround for your current installation rather than relying on that option.
+			*/
+			$out['text'] .= '    onComplete: function () {'."\n";
+			$out['text'] .= '        const links = document.querySelectorAll(\'link[rel~="stylesheet"][href]\');'."\n";
+			$out['text'] .= '        color_mode = "auto";'."\n";
+			$out['text'] .= '        for (const link of links) {'."\n";
+			$out['text'] .= '            const url = new URL(link.href, document.baseURI);'."\n";
+			$out['text'] .= '            if (url.pathname.endsWith("/oidplus.min.css.php")) {'."\n";
+			$out['text'] .= '                color_mode = url.searchParams.get("color_mode") || "auto";'."\n";
+			$out['text'] .= '                break;'."\n";
+			$out['text'] .= '            }'."\n";
+			$out['text'] .= '        }'."\n";
+			$out['text'] .= '        if (color_mode == "light" || color_mode == "dark") document.documentElement.classList.remove("dark-mode");'."\n";
+			$out['text'] .= '        if (color_mode == "light" || color_mode == "dark") document.documentElement.classList.remove("light-mode");'."\n";
+			$out['text'] .= '        if (color_mode == "light") document.documentElement.classList.add("light-mode");'."\n";
+			$out['text'] .= '        if (color_mode == "dark") document.documentElement.classList.add("dark-mode");'."\n";
+			$out['text'] .= '    },'."\n";
+
 			$out['text'] .= '    layout: "StandaloneLayout"'."\n";
 			$out['text'] .= '  });'."\n";
 			$out['text'] .= ''."\n";

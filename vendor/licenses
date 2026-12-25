@@ -1,5 +1,5 @@
 Name: danielmarschall/oidplus
-Version: 2.0.3.3
+Version: 2.0.3.4
 Licenses: Apache-2.0
 Dependencies:
 
@@ -8,12 +8,10 @@ components/jquery                9999999-dev 594f9dd MIT
 components/jquery                dev-master 594f9dd  MIT                       
 components/jqueryui              9999999-dev 44ecf37 MIT                       
 components/jqueryui              dev-master 44ecf37  MIT                       
-composer/spdx-licenses           1.x-dev 420cadb     MIT                       
-composer/spdx-licenses           dev-main 420cadb    MIT                       
-cyclonedx/cyclonedx-library      4.x-dev 1523143     Apache-2.0                
-cyclonedx/cyclonedx-library      dev-master 1523143  Apache-2.0                
-cyclonedx/cyclonedx-php-composer 6.x-dev c77ccdf     Apache-2.0                
-cyclonedx/cyclonedx-php-composer dev-master c77ccdf  Apache-2.0                
+composer/spdx-licenses           1.x-dev 09ec417     MIT                       
+composer/spdx-licenses           dev-main 09ec417    MIT                       
+cyclonedx/cyclonedx-library      4.x-dev a99d940     Apache-2.0                
+cyclonedx/cyclonedx-php-composer 6.x-dev 934440a     Apache-2.0                
 danielmarschall/fileformats      9999999-dev 8d08352 Apache-2.0                
 danielmarschall/fileformats      dev-master 8d08352  Apache-2.0                
 danielmarschall/glip             0.1.3.x-dev 681871b GPL-2.0-or-later          
@@ -26,35 +24,35 @@ danielmarschall/php_utils        9999999-dev 6bafcfe Apache-2.0
 danielmarschall/php_utils        dev-master 6bafcfe  Apache-2.0                
 danielmarschall/uuid_mac_utils   9999999-dev 947e856 Apache-2.0                
 danielmarschall/uuid_mac_utils   dev-master 947e856  Apache-2.0                
-danielmarschall/vnag             9999999-dev 82e606b Apache-2.0                
-danielmarschall/vnag             dev-master 82e606b  Apache-2.0                
+danielmarschall/vnag             9999999-dev 763d24a Apache-2.0                
+danielmarschall/vnag             dev-master 763d24a  Apache-2.0                
 dcodeio/bcrypt.js                2.4.3               BSD-3-Clause, MIT         
 emn178/js-sha3                   master master       MIT                       
-firebase/php-jwt                 9999999-dev 70c5221 BSD-3-Clause              
-firebase/php-jwt                 dev-main 70c5221    BSD-3-Clause              
+firebase/php-jwt                 9999999-dev 3fa0862 BSD-3-Clause              
+firebase/php-jwt                 dev-main 3fa0862    BSD-3-Clause              
 gedmarc/layout                   master master       GPL-3.0-or-later, MIT     
-matthiasmullie/minify            9999999-dev 76ba4a5 MIT                       
-matthiasmullie/minify            dev-master 76ba4a5  MIT                       
+matthiasmullie/minify            9999999-dev 6108268 MIT                       
+matthiasmullie/minify            dev-master 6108268  MIT                       
 matthiasmullie/path-converter    1.1.3               MIT                       
-opis/json-schema                 2.x-dev 85d8523     Apache-2.0                
-opis/json-schema                 dev-master 85d8523  Apache-2.0                
-opis/string                      2.x-dev 3e4d2aa     Apache-2.0                
-opis/string                      dev-master 3e4d2aa  Apache-2.0                
-opis/uri                         1.x-dev e135d17     Apache-2.0                
-opis/uri                         dev-master e135d17  Apache-2.0                
-package-url/packageurl-php       1.1.2               MIT                       
-paragonie/constant_time_encoding v3.1.3              MIT                       
-phpseclib/phpseclib              9999999-dev 9ed2f64 MIT                       
-phpseclib/phpseclib              dev-master 9ed2f64  MIT                       
-script47/bs5-utils               master master       MIT                       
+opis/json-schema                 2.x-dev 2b97a2b     Apache-2.0                
+opis/json-schema                 dev-master 2b97a2b  Apache-2.0                
+opis/string                      2.x-dev 65a35f1     Apache-2.0                
+opis/string                      dev-master 65a35f1  Apache-2.0                
+opis/uri                         1.x-dev 0b6787d     Apache-2.0                
+opis/uri                         dev-master 0b6787d  Apache-2.0                
+package-url/packageurl-php       1.x-dev 32058ad     MIT                       
+paragonie/constant_time_encoding v3.1.5              MIT                       
+phpseclib/phpseclib              9999999-dev f4c361f MIT                       
+phpseclib/phpseclib              dev-master f4c361f  MIT                       
 spamspan/spamspan                master master       GPL-2.0-only              
 spomky-labs/php-punycode         9999999-dev d12fe5c MIT                       
 spomky-labs/php-punycode         dev-master d12fe5c  MIT                       
-symfony/polyfill-mbstring        1.x-dev d3d318b     MIT                       
-symfony/polyfill-php82           1.x-dev 002dc0c     MIT                       
-tinymce/tinymce                  8.9.0               SEE LICENSE IN license.md 
-twbs/bootstrap                   9999999-dev 12cb8b9 MIT                       
-twbs/bootstrap                   dev-main 12cb8b9    MIT                       
+symfony/polyfill-mbstring        1.x-dev 405fab3     MIT                       
+symfony/polyfill-php82           1.x-dev 843bbe8     MIT                       
+tinymce/tinymce                  9999999-dev 82e89b1 SEE LICENSE IN license.md 
+tinymce/tinymce                  dev-master 82e89b1  SEE LICENSE IN license.md 
+twbs/bootstrap                   9999999-dev 1ad03a1 MIT                       
+twbs/bootstrap                   dev-main 1ad03a1    MIT                       
 tweeb/tinymce-i18n               9999999-dev 058da08 MIT                       
 tweeb/tinymce-i18n               dev-master 058da08  MIT                       
 vakata/jstree                    9999999-dev 6256df0 MIT                       

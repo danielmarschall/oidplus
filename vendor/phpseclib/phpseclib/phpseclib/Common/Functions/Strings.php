@@ -16,9 +16,52 @@ declare(strict_types=1);
 namespace phpseclib4\Common\Functions;
 
 use ParagonIE\ConstantTime\{Base64, Base64UrlSafe, Hex};
-use phpseclib4\Exception\{InvalidArgumentException, UnexpectedValueException, UnsupportedValueException};
+use phpseclib4\Exception\{
+    BadConfigurationException,
+    InvalidArgumentException,
+    ResourceLimitException,
+    UnexpectedValueException,
+    UnsupportedValueException
+};
 use phpseclib4\Math\BigInteger;
 use phpseclib4\Math\Common\FiniteField;
+
+use function chr;
+use function count;
+use function explode;
+use function fmod;
+use function function_exists;
+use function implode;
+use function inflate_add;
+use function inflate_get_status;
+use function inflate_init;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
+use function is_object;
+use function is_string;
+use function ltrim;
+use function method_exists;
+use function ord;
+use function pack;
+use function preg_match;
+use function preg_split;
+use function sodium_base642bin;
+use function sodium_bin2base64;
+use function sodium_bin2hex;
+use function sodium_hex2bin;
+use function sodium_increment;
+use function sprintf;
+use function str_pad;
+use function str_repeat;
+use function str_split;
+use function str_starts_with;
+use function strlen;
+use function strrev;
+use function substr;
+use function substr_replace;
+use function unpack;
 
 /**
  * Common String Functions
@@ -65,6 +108,8 @@ abstract class Strings
      * s = string
      * i = mpint
      * L = name-list
+     *
+     * @return ($format is 'N' ? array{int} : ($format is 'CN' ? array{int, int} : list<int|float|bool|string|BigInteger|list<string>>))
      */
     public static function unpackSSH2(string $format, string &$data): array
     {
@@ -99,15 +144,14 @@ abstract class Strings
                     $result[] = ord(self::shift($data));
                     continue 2;
                 case 'b':
-                    $result[] = ord(self::shift($data)) != 0;
+                    $result[] = ord(self::shift($data)) !== 0;
                     continue 2;
                 case 'N':
                     [, $temp] = unpack('N', self::shift($data, 4));
                     $result[] = $temp;
                     continue 2;
                 case 'Q':
-                    // pack() added support for Q in PHP 5.6.3 and PHP 5.6 is phpseclib 3's minimum version
-                    // so in theory we could support this BUT, "64-bit format codes are not available for
+                    // in theory we could use pack()'s Q format code BUT, "64-bit format codes are not available for
                     // 32-bit versions" and phpseclib works on 32-bit installs. on 32-bit installs
                     // 64-bit floats can be used to get larger numbers then 32-bit signed ints would allow
                     // for. sure, you're not gonna get the full precision of 64-bit numbers but just because
@@ -115,7 +159,6 @@ abstract class Strings
                     ['upper' => $upper, 'lower' => $lower] = unpack('Nupper/Nlower', self::shift($data, 8));
                     $temp = $upper ? 4294967296 * $upper : 0;
                     $temp += $lower < 0 ? ($lower & 0x7FFFFFFFF) + 0x80000000 : $lower;
-                    // $temp = hexdec(bin2hex(self::shift($data, 8)));
                     $result[] = $temp;
                     continue 2;
             }
@@ -141,11 +184,13 @@ abstract class Strings
 
     /**
      * Create SSH2-style string
+     *
+     * @param string|int|float|array<string>|bool|BigInteger|FiniteField\Integer ...$elements
      */
     public static function packSSH2(string $format, string|int|float|array|bool|BigInteger|FiniteField\Integer ...$elements): string
     {
         $format = self::formatPack($format);
-        if (strlen($format) != count($elements)) {
+        if (strlen($format) !== count($elements)) {
             throw new InvalidArgumentException('There must be as many $element arguments as there are characters in the $format string');
         }
         $result = '';
@@ -169,7 +214,7 @@ abstract class Strings
                         throw new UnsupportedValueException('An integer was expected.');
                     }
                     // 4294967296 == 1 << 32
-                    $result .= pack('NN', $element / 4294967296, $element);
+                    $result .= pack('NN', (int) ($element / 4294967296), $element);
                     break;
                 case 'N':
                     if (is_float($element)) {
@@ -251,7 +296,7 @@ abstract class Strings
         }
         $block_size = PHP_INT_SIZE << 3;
         $pad = $block_size - ($length % $block_size);
-        if ($pad != $block_size) {
+        if ($pad !== $block_size) {
             $x = str_repeat('0', $pad) . $x;
         }
 
@@ -261,7 +306,7 @@ abstract class Strings
             $xor = $part[0] == '1' ? PHP_INT_MIN : 0;
             $part[0] = '0';
             $str .= pack(
-                PHP_INT_SIZE == 4 ? 'N' : 'J',
+                PHP_INT_SIZE === 4 ? 'N' : 'J',
                 $xor ^ eval('return 0b' . $part . ';')
             );
         }
@@ -288,7 +333,7 @@ abstract class Strings
         }
 
         $bits = '';
-        if (PHP_INT_SIZE == 4) {
+        if (PHP_INT_SIZE === 4) {
             $digits = unpack('N*', $x);
             foreach ($digits as $digit) {
                 $bits .= sprintf('%032b', $digit);
@@ -321,6 +366,7 @@ abstract class Strings
                 $p1 = ($b * 0x0802) & 0x22110;
                 $p2 = ($b * 0x8020) & 0x88440;
                 $temp = ($p1 | $p2) * 0x10101;
+                // @phpstan-ignore function.impossibleType (On 32-bit PHP this product exceeds PHP_INT_MAX and is promoted to float; preserve the byte-reversal fallback.)
                 if (is_float($temp)) {
                     $temp = (int) fmod($temp, 0x7FFFFFFF);
                 }
@@ -360,7 +406,7 @@ abstract class Strings
 
         $remainder = strlen($var) % 4;
 
-        if ($remainder == 0) {
+        if ($remainder === 0) {
             return;
         }
 
@@ -372,7 +418,7 @@ abstract class Strings
     /**
      * Find whether the type of a variable is string (or could be converted to one)
      *
-     * @psalm-assert-if-true string|\Stringable $var
+     * @phpstan-assert-if-true string|\Stringable $var
      */
     public static function is_stringable(mixed $var): bool
     {
@@ -397,8 +443,6 @@ abstract class Strings
      */
     public static function base64url_decode(string $data): string
     {
-        // return self::base64_decode(str_replace(['-', '_'], ['+', '/'], $data));
-
         return function_exists('sodium_base642bin') ?
             sodium_base642bin($data, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING, '=') :
             Base64UrlSafe::decode($data);
@@ -419,8 +463,6 @@ abstract class Strings
      */
     public static function base64url_encode(string $data): string
     {
-        // return str_replace(['+', '/'], ['-', '_'], self::base64_encode($data));
-
         return function_exists('sodium_bin2base64') ?
             sodium_bin2base64($data, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING) :
             Base64UrlSafe::encode($data);
@@ -444,5 +486,61 @@ abstract class Strings
         return function_exists('sodium_bin2hex') ?
             sodium_bin2hex($data) :
             Hex::encode($data);
+    }
+
+    /**
+     * Decompresses gzip or zlib compressed data without letting the output get larger than $maxLength bytes
+     *
+     * Like zlib_decode(), both gzip and zlib compressed data are accepted. gzdecode() and zlib_decode() aren't used
+     * because, even with $max_length, they return false both when the limit is exceeded and when the data is corrupt.
+     *
+     * Returns null if the data can't be decompressed
+     */
+    public static function decompress(string $data, int $maxLength): ?string
+    {
+        if (!function_exists('inflate_init')) {
+            throw new BadConfigurationException('inflate_init() is not available');
+        }
+        // inflate_init() emits a warning as well as returning false when it fails. the failure is reported by
+        // returning null so the warning is suppressed
+        $context = @inflate_init(str_starts_with($data, "\x1f\x8b") ? ZLIB_ENCODING_GZIP : ZLIB_ENCODING_DEFLATE);
+        if ($context === false) {
+            return null;
+        }
+        $decompressed = self::inflate($context, $data, $maxLength);
+        // inflate_get_status() returns ZLIB_OK if the data ended before the compressed stream did
+        return $decompressed !== null && inflate_get_status($context) === ZLIB_STREAM_END ? $decompressed : null;
+    }
+
+    /**
+     * Decompresses data with an inflate_init() context without letting the output get larger than $maxLength bytes
+     *
+     * inflate_add() doesn't limit how much it outputs and DEFLATE can compress data by a factor of over 1000 so the
+     * data is decompressed a little at a time. The compressed stream needn't end with $data: SSH2 uses one context for
+     * all of the packets it receives and decompresses each packet as it's received.
+     *
+     * There's no function_exists('inflate_add') check because $context can only have come from inflate_init().
+     *
+     * Returns null if the data can't be decompressed
+     */
+    public static function inflate(\InflateContext $context, string $data, int $maxLength): ?string
+    {
+        $decompressed = '';
+        for ($i = 0; $i < strlen($data); $i += 64) {
+            // inflate_add() emits a warning as well as returning false when the data is corrupt. the failure is
+            // reported by returning null so the warning is suppressed
+            $temp = @inflate_add($context, substr($data, $i, 64), ZLIB_SYNC_FLUSH);
+            if ($temp === false) {
+                return null;
+            }
+            $decompressed .= $temp;
+            if (strlen($decompressed) > $maxLength) {
+                throw new ResourceLimitException('Decompressed data is too large');
+            }
+            if (inflate_get_status($context) === ZLIB_STREAM_END) {
+                break;
+            }
+        }
+        return $decompressed;
     }
 }

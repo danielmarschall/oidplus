@@ -47,9 +47,6 @@ class TwistedEdwards extends Base
      */
     protected PrimeField $factory;
 
-    /**
-     * The modulo
-     */
     protected BigInteger $modulo;
 
     /**
@@ -64,6 +61,8 @@ class TwistedEdwards extends Base
 
     /**
      * Base Point
+     *
+     * @var array{PrimeInteger, PrimeInteger}
      */
     protected array $p;
 
@@ -122,8 +121,6 @@ class TwistedEdwards extends Base
 
     /**
      * Returns the a coefficient
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getA(): PrimeInteger
     {
@@ -132,8 +129,6 @@ class TwistedEdwards extends Base
 
     /**
      * Returns the d coefficient
-     *
-     * @psalm-suppress PossiblyUnusedMethod
      */
     public function getD(): PrimeInteger
     {
@@ -142,23 +137,21 @@ class TwistedEdwards extends Base
 
     /**
      * Retrieve the base point as an array
+     *
+     * @return array{PrimeInteger, PrimeInteger}
      */
     public function getBasePoint(): array
     {
         if (!isset($this->factory)) {
             throw new InvalidStateException('setModulo needs to be called before this method');
         }
-        /*
-        if (!isset($this->p)) {
-            throw new InvalidStateException('setBasePoint needs to be called before this method');
-        }
-        */
         return $this->p;
     }
 
     /**
      * Returns the affine point
      *
+     * @param list<PrimeInteger> $p
      * @return PrimeInteger[]
      */
     public function convertToAffine(array $p): array
@@ -184,6 +177,8 @@ class TwistedEdwards extends Base
 
     /**
      * Tests whether or not the x / y values satisfy the equation
+     *
+     * @param array{PrimeInteger, PrimeInteger} $p
      */
     public function verifyPoint(array $p): bool
     {

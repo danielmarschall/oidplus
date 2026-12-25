@@ -22,8 +22,6 @@ namespace phpseclib4\Math\Common\FiniteField;
 abstract class Integer implements \JsonSerializable
 {
     /**
-     * JSON Serialize
-     *
      * Will be called, automatically, when json_encode() is called on a BigInteger object.
      *
      * PHP Serialize isn't supported because unserializing would require the factory be
@@ -33,11 +31,13 @@ abstract class Integer implements \JsonSerializable
      */
     public function jsonSerialize(): mixed
     {
-        return ['hex' => $this->toHex(true)];
+        return ['hex' => $this->toHex()];
     }
 
     /**
      * Converts an Integer to a hex string (eg. base-16).
      */
     abstract public function toHex(): string;
+
+    abstract public function toBytes(): string;
 }

@@ -1,8 +1,8 @@
 <?php return array(
     'root' => array(
         'name' => 'danielmarschall/oidplus',
-        'pretty_version' => '2.0.3.4',
-        'version' => '2.0.3.4',
+        'pretty_version' => '2.0.3.5',
+        'version' => '2.0.3.5',
         'reference' => null,
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
@@ -35,7 +35,7 @@
         'composer/spdx-licenses' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '420cadb71c8d06a9d5ea230fced5743da8e10e9a',
+            'reference' => '09ec417689d97b583327af30e6f422f303c2f68e',
             'type' => 'library',
             'install_path' => __DIR__ . '/./spdx-licenses',
             'aliases' => array(
@@ -44,25 +44,21 @@
             'dev_requirement' => false,
         ),
         'cyclonedx/cyclonedx-library' => array(
-            'pretty_version' => 'dev-master',
-            'version' => 'dev-master',
-            'reference' => '15231432fca661b19f02bfb93131d8391f120723',
+            'pretty_version' => '4.x-dev',
+            'version' => '4.9999999.9999999.9999999-dev',
+            'reference' => 'a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4',
             'type' => 'library',
             'install_path' => __DIR__ . '/../cyclonedx/cyclonedx-library',
-            'aliases' => array(
-                0 => '4.x-dev',
-            ),
+            'aliases' => array(),
             'dev_requirement' => false,
         ),
         'cyclonedx/cyclonedx-php-composer' => array(
-            'pretty_version' => 'dev-master',
-            'version' => 'dev-master',
-            'reference' => 'c77ccdf849fc011f7dcfbaacb630259d45902e92',
+            'pretty_version' => '6.x-dev',
+            'version' => '6.9999999.9999999.9999999-dev',
+            'reference' => '934440a5ef7c3c3cdb58c3c3d389d412630ccbf6',
             'type' => 'composer-plugin',
             'install_path' => __DIR__ . '/../cyclonedx/cyclonedx-php-composer',
-            'aliases' => array(
-                0 => '6.x-dev',
-            ),
+            'aliases' => array(),
             'dev_requirement' => false,
         ),
         'danielmarschall/fileformats' => array(
@@ -110,8 +106,8 @@
             'dev_requirement' => false,
         ),
         'danielmarschall/oidplus' => array(
-            'pretty_version' => '2.0.3.4',
-            'version' => '2.0.3.4',
+            'pretty_version' => '2.0.3.5',
+            'version' => '2.0.3.5',
             'reference' => null,
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
@@ -143,7 +139,7 @@
         'danielmarschall/vnag' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '82e606b0621e33eb785ef827e8a13cbff8e2194a',
+            'reference' => '763d24a5869483928ae16f37bb018fc7167f0f53',
             'type' => 'library',
             'install_path' => __DIR__ . '/../danielmarschall/vnag',
             'aliases' => array(
@@ -172,7 +168,7 @@
         'firebase/php-jwt' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '70c52215972ec6cf086c13d087fc68cdbb02e378',
+            'reference' => '3fa0862d301f0a84395ae359332315206ae64bf3',
             'type' => 'library',
             'install_path' => __DIR__ . '/../firebase/php-jwt',
             'aliases' => array(
@@ -192,7 +188,7 @@
         'matthiasmullie/minify' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '76ba4a5f555fd7bf4aa408af608e991569076671',
+            'reference' => '6108268a7f1e01072880a7ac6613e5be891a5a4b',
             'type' => 'library',
             'install_path' => __DIR__ . '/../matthiasmullie/minify',
             'aliases' => array(
@@ -212,7 +208,7 @@
         'opis/json-schema' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '85d8523cc5cff5494efaf54112605290d394b67e',
+            'reference' => '2b97a2badb5578a5cd89a7817ae71bd32680b58e',
             'type' => 'library',
             'install_path' => __DIR__ . '/../opis/json-schema',
             'aliases' => array(
@@ -223,7 +219,7 @@
         'opis/string' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '3e4d2aaff518ac518530b89bb26ed40f4503635e',
+            'reference' => '65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0',
             'type' => 'library',
             'install_path' => __DIR__ . '/../opis/string',
             'aliases' => array(
@@ -234,7 +230,7 @@
         'opis/uri' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => 'e135d17b5fc9c51ac58b4cf46acc12e70573fc40',
+            'reference' => '0b6787d651bdd63b41481690ff0dc4af29bc7180',
             'type' => 'library',
             'install_path' => __DIR__ . '/../opis/uri',
             'aliases' => array(
@@ -243,8 +239,8 @@
             'dev_requirement' => false,
         ),
         'package-url/packageurl-php' => array(
-            'pretty_version' => '1.1.2',
-            'version' => '1.1.2.0',
+            'pretty_version' => '1.x-dev',
+            'version' => '1.9999999.9999999.9999999-dev',
             'reference' => '32058ad61f0d8b457fa26e7860bbd8b903196d3f',
             'type' => 'library',
             'install_path' => __DIR__ . '/../package-url/packageurl-php',
@@ -252,9 +248,9 @@
             'dev_requirement' => false,
         ),
         'paragonie/constant_time_encoding' => array(
-            'pretty_version' => 'v3.1.3',
-            'version' => '3.1.3.0',
-            'reference' => 'd5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77',
+            'pretty_version' => 'v3.1.5',
+            'version' => '3.1.5.0',
+            'reference' => 'ceed38ba49d98b85808edfc4f04750ff61eb9739',
             'type' => 'library',
             'install_path' => __DIR__ . '/../paragonie/constant_time_encoding',
             'aliases' => array(),
@@ -263,21 +259,12 @@
         'phpseclib/phpseclib' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '9ed2f646634a456f631db61ad40474b3a6ead506',
+            'reference' => 'f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037',
             'type' => 'library',
             'install_path' => __DIR__ . '/../phpseclib/phpseclib',
             'aliases' => array(
                 0 => '9999999-dev',
             ),
-            'dev_requirement' => false,
-        ),
-        'script47/bs5-utils' => array(
-            'pretty_version' => 'master',
-            'version' => 'dev-master',
-            'reference' => 'master',
-            'type' => 'library',
-            'install_path' => __DIR__ . '/../script47/bs5-utils',
-            'aliases' => array(),
             'dev_requirement' => false,
         ),
         'spamspan/spamspan' => array(
@@ -303,7 +290,7 @@
         'symfony/polyfill-mbstring' => array(
             'pretty_version' => '1.x-dev',
             'version' => '1.9999999.9999999.9999999-dev',
-            'reference' => 'd3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6',
+            'reference' => '405fab322b57b5de45db8af1b1ef00d2190c8637',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/polyfill-mbstring',
             'aliases' => array(),
@@ -312,25 +299,27 @@
         'symfony/polyfill-php82' => array(
             'pretty_version' => '1.x-dev',
             'version' => '1.9999999.9999999.9999999-dev',
-            'reference' => '002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b',
+            'reference' => '843bbe8b2a7934307b749751eede0f111f5d1cfc',
             'type' => 'library',
             'install_path' => __DIR__ . '/../symfony/polyfill-php82',
             'aliases' => array(),
             'dev_requirement' => false,
         ),
         'tinymce/tinymce' => array(
-            'pretty_version' => '8.9.0',
-            'version' => '8.9.0.0',
-            'reference' => '091dfa397f303c8330a970f52946d9a4b89ac87e',
+            'pretty_version' => 'dev-master',
+            'version' => 'dev-master',
+            'reference' => '82e89b18f0391e3e14dd588489bffadb8ae65d7c',
             'type' => 'component',
             'install_path' => __DIR__ . '/../tinymce/tinymce',
-            'aliases' => array(),
+            'aliases' => array(
+                0 => '9999999-dev',
+            ),
             'dev_requirement' => false,
         ),
         'twbs/bootstrap' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '12cb8b902d175a0d612f1280f58b386a09921a16',
+            'reference' => '1ad03a13b2e7d34cee40289282ddbfe941108d06',
             'type' => 'library',
             'install_path' => __DIR__ . '/../twbs/bootstrap',
             'aliases' => array(

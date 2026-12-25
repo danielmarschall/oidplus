@@ -2,7 +2,7 @@
 
 /*
  * OIDplus 2.0
- * Copyright 2019 - 2023 Daniel Marschall, ViaThinkSoft
+ * Copyright 2019 - 2026 Daniel Marschall, ViaThinkSoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,15 +24,12 @@ use ViaThinkSoft\OIDplus\Core\OIDplusConfig;
 use ViaThinkSoft\OIDplus\Core\OIDplusException;
 use ViaThinkSoft\OIDplus\Core\OIDplusHtmlException;
 use ViaThinkSoft\OIDplus\Core\OIDplusPagePluginAdmin;
-use ViaThinkSoft\OIDplus\Plugins\AdminPages\OOBE\INTF_OID_1_3_6_1_4_1_37476_2_5_2_3_1;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('INSIDE_OIDPLUS') or die;
 // phpcs:enable PSR1.Files.SideEffects
 
-class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
-	implements INTF_OID_1_3_6_1_4_1_37476_2_5_2_3_1 /* oobeEntry, oobeRequested */
-{
+class OIDplusPageAdminColors extends OIDplusPagePluginAdmin {
 
 	/**
 	 * @param array $head_elems
@@ -44,7 +41,7 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 			if (strpos($line,'oidplus.min.css.php') !== false) {
 				$add_css_args = array();
 				$add_css_args[] = 'theme='.urlencode(OIDplus::config()->getValue('design','default'));
-				$add_css_args[] = 'invert='.urlencode(OIDplus::config()->getValue('color_invert',0));
+				$add_css_args[] = 'color_mode='.urlencode(OIDplus::config()->getValue('color_mode','auto'));
 				$add_css_args[] = 'h_shift='.urlencode(number_format(OIDplus::config()->getValue('color_hue_shift',0)/360,5,'.',''));
 				$add_css_args[] = 's_shift='.urlencode(number_format(OIDplus::config()->getValue('color_sat_shift',0)/100,5,'.',''));
 				$add_css_args[] = 'v_shift='.urlencode(number_format(OIDplus::config()->getValue('color_val_shift',0)/100,5,'.',''));
@@ -61,9 +58,6 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 					$ss = OIDplus::config()->getValue('color_sat_shift',0)/100;
 					$vs = OIDplus::config()->getValue('color_val_shift',0)/100;
 					$theme_color = changeHueOfCSS($theme_color, $hs, $ss, $vs); // "changeHueOfCSS" can also change a single color value if it has the form #xxyyzz or #xyz
-					if (OIDplus::config()->getValue('color_invert',0)) {
-						$theme_color = invertColorsOfCSS($theme_color);
-					}
 					$line = preg_replace('@content="(.+)"@ismU', 'content="'.$theme_color.'"', $line);
 
 				}
@@ -85,13 +79,13 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 		_CheckParamExists($params, 'hue_shift');
 		_CheckParamExists($params, 'sat_shift');
 		_CheckParamExists($params, 'val_shift');
-		_CheckParamExists($params, 'invcolors');
+		_CheckParamExists($params, 'color_mode');
 		_CheckParamExists($params, 'theme');
 
 		OIDplus::config()->setValue('color_hue_shift', $params['hue_shift']);
 		OIDplus::config()->setValue('color_sat_shift', $params['sat_shift']);
 		OIDplus::config()->setValue('color_val_shift', $params['val_shift']);
-		OIDplus::config()->setValue('color_invert',    $params['invcolors']);
+		OIDplus::config()->setValue('color_mode',      $params['color_mode']);
 		OIDplus::config()->setValue('design',          $params['theme']);
 
 		OIDplus::logger()->log("V2:[OK/INFO]A", "Changed system color theme");
@@ -134,9 +128,9 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 				throw new OIDplusException(_L('Please enter a valid value.'));
 			}
 		});
-		OIDplus::config()->prepareConfigKey('color_invert', 'Invert colors? (0=no, 1=yes)', '0', OIDplusConfig::PROTECTION_EDITABLE, function($value) {
-			if (!is_numeric($value) || ($value < 0) || ($value > 1)) {
-				throw new OIDplusException(_L('Please enter a valid value (0=no, 1=yes).'));
+		OIDplus::config()->prepareConfigKey('color_mode', 'Color mode (auto, light, dark)', 'auto', OIDplusConfig::PROTECTION_EDITABLE, function($value) {
+			if (($value != 'auto') && ($value != 'light') && ($value != 'dark')) {
+				throw new OIDplusException(_L('Please enter a valid value (auto, light, dark).'));
 			}
 		});
 		OIDplus::config()->prepareConfigKey('design', 'Which design to use (must exist in plugins/[vendorname]/design/)?', 'default', OIDplusConfig::PROTECTION_EDITABLE, function($value) {
@@ -153,6 +147,10 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 			}
 		});
 		OIDplus::config()->prepareConfigKey('oobe_colors_done', '"Out Of Box Experience" wizard for OIDplusPageAdminColors done once?', '0', OIDplusConfig::PROTECTION_HIDDEN, function($value) {});
+
+		// Obsolete
+		OIDplus::config()->delete('color_invert');
+		OIDplus::config()->delete('oobe_colors_done');
 	}
 
 	/**
@@ -184,30 +182,35 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 			$out['text'] .= '</p>';
 
 			$out['text'] .= '<br><p>';
-			$out['text'] .= '  <label for="amount">'._L('Hue shift').':</label>';
+			$out['text'] .= '  <label for="hshift">'._L('Hue shift').':</label>';
 			$out['text'] .= '  <input type="text" id="hshift" readonly style="border:0; background:transparent; font-weight:bold;">';
 			$out['text'] .= '</p>';
 			$out['text'] .= '<div id="slider-hshift"></div>';
 
 			$out['text'] .= '<br><p>';
-			$out['text'] .= '  <label for="amount">'._L('Saturation shift').':</label>';
+			$out['text'] .= '  <label for="sshift">'._L('Saturation shift').':</label>';
 			$out['text'] .= '  <input type="text" id="sshift" readonly style="border:0; background:transparent; font-weight:bold;">';
 			$out['text'] .= '</p>';
 			$out['text'] .= '<div id="slider-sshift"></div>';
 
 			$out['text'] .= '<br><p>';
-			$out['text'] .= '  <label for="amount">'._L('Value shift').':</label>';
+			$out['text'] .= '  <label for="vshift">'._L('Value shift').':</label>';
 			$out['text'] .= '  <input type="text" id="vshift" readonly style="border:0; background:transparent; font-weight:bold;">';
 			$out['text'] .= '</p>';
 			$out['text'] .= '<div id="slider-vshift"></div>';
 
-			$out['text'] .= '<p><div><input type="checkbox" id="icolor"> <label for="icolor">'._L('Invert colors').'</label></div></p>';
+			$out['text'] .= '<p><div><label for="cmode">'._L('Color mode').':</label>';
+			$out['text'] .= '  <select id="cmode">';
+			$out['text'] .= '    <option value="auto">'._L('Automatic (browser setting)').'</option>';
+			$out['text'] .= '    <option value="light">'._L('Light color mode').'</option>';
+			$out['text'] .= '    <option value="dark">'._L('Dark color mode').'</option>';
+			$out['text'] .= '  </select></div></p>';
 
 			$out['text'] .= '<script>';
 			$out['text'] .= 'if (OIDplusPageAdminColors.hue_shift == null) OIDplusPageAdminColors.hue_shift = OIDplusPageAdminColors.hue_shift_saved = '.OIDplus::config()->getValue('color_hue_shift').";\n";
 			$out['text'] .= 'if (OIDplusPageAdminColors.sat_shift == null) OIDplusPageAdminColors.sat_shift = OIDplusPageAdminColors.sat_shift_saved = '.OIDplus::config()->getValue('color_sat_shift').";\n";
 			$out['text'] .= 'if (OIDplusPageAdminColors.val_shift == null) OIDplusPageAdminColors.val_shift = OIDplusPageAdminColors.val_shift_saved = '.OIDplus::config()->getValue('color_val_shift').";\n";
-			$out['text'] .= 'if (OIDplusPageAdminColors.invcolors == null) OIDplusPageAdminColors.invcolors = OIDplusPageAdminColors.invcolors_saved = '.OIDplus::config()->getValue('color_invert').";\n";
+			$out['text'] .= 'if (OIDplusPageAdminColors.color_mode == null) OIDplusPageAdminColors.color_mode = OIDplusPageAdminColors.color_mode_saved = '.js_escape(OIDplus::config()->getValue('color_mode')).";\n";
 			$out['text'] .= 'if (OIDplusPageAdminColors.activetheme == null) OIDplusPageAdminColors.activetheme_saved = '.js_escape(OIDplus::config()->getValue('design')).";\n";
 			$out['text'] .= 'OIDplusPageAdminColors.setup_color_sliders();';
 			$out['text'] .= '</script>';
@@ -252,52 +255,6 @@ class OIDplusPageAdminColors extends OIDplusPagePluginAdmin
 	 */
 	public function tree_search(string $request) {
 		return false;
-	}
-
-	/**
-	 * Implements interface INTF_OID_1_3_6_1_4_1_37476_2_5_2_3_1
-	 * @return bool
-	 * @throws OIDplusException
-	 */
-	public function oobeRequested(): bool {
-		return OIDplus::config()->getValue('oobe_colors_done') == '0';
-	}
-
-	/**
-	 * Implements interface INTF_OID_1_3_6_1_4_1_37476_2_5_2_3_1
-	 * @param int $step
-	 * @param bool $do_edits
-	 * @param bool $errors_happened
-	 * @return void
-	 * @throws OIDplusException
-	 */
-	public function oobeEntry(int $step, bool $do_edits, bool &$errors_happened): void {
-		echo '<h2>'._L('Step %1: Color Theme',$step).'</h2>';
-
-		echo '<input type="checkbox" name="color_invert" id="color_invert"';
-		if (isset($_POST['sent'])) {
-		        if ($set_value = isset($_POST['color_invert'])) {
-				echo ' checked';
-			}
-		} else {
-			if ($set_value = (OIDplus::config()->getValue('color_invert') == 1)) {
-				echo ' checked';
-			}
-		}
-		echo '> <label for="color_invert">'._L('Dark Theme (inverted colors)').'</label><br>';
-
-		$htmlmsg = '';
-		if ($do_edits) {
-			try {
-				OIDplus::config()->setValue('color_invert', $set_value ? 1 : 0);
-				OIDplus::config()->setValue('oobe_colors_done', '1');
-			} catch (\Exception $e) {
-				$htmlmsg = $e instanceof OIDplusException ? $e->getHtmlMessage() : htmlentities($e->getMessage());
-				$errors_happened = true;
-			}
-		}
-
-		echo ' <font color="red"><b>'.$htmlmsg.'</b></font>';
 	}
 
 }

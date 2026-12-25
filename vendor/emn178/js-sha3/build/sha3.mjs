@@ -9,7 +9,7 @@ var sha3$1 = {exports: {}};
 /**
  * [js-sha3]{@link https://github.com/emn178/js-sha3}
  *
- * @version 0.13.0
+ * @version 0.16.0
  * @author Chen, Yi-Cyuan [emn178@gmail.com]
  * @copyright Chen, Yi-Cyuan 2015-2026
  * @license MIT
@@ -32,7 +32,7 @@ var sha3$1 = {exports: {}};
 	    WINDOW = false;
 	  }
 	  var WEB_WORKER = !WINDOW && typeof self === 'object';
-	  var NODE_JS = !root.JS_SHA3_NO_NODE_JS && typeof process === 'object' && process.versions && process.versions.node;
+	  var NODE_JS = !root.JS_SHA3_NO_NODE_JS && !WINDOW && typeof process === 'object' && process.versions && process.versions.node && process.type != 'renderer';
 	  if (NODE_JS) {
 	    root = commonjsGlobal;
 	  } else if (WEB_WORKER) {
@@ -66,7 +66,7 @@ var sha3$1 = {exports: {}};
 	      }
 	    : Array.isArray;
 
-	  var isView = (ARRAY_BUFFER && (root.JS_SHA3_NO_ARRAY_BUFFER_IS_VIEW || !ArrayBuffer.isView))
+	  var isView = !ARRAY_BUFFER ? null : (root.JS_SHA3_NO_ARRAY_BUFFER_IS_VIEW || !ArrayBuffer.isView)
 	    ? function (obj) {
 	        return typeof obj === 'object' && obj.buffer && obj.buffer.constructor === ArrayBuffer;
 	      }
@@ -84,10 +84,14 @@ var sha3$1 = {exports: {}};
 	    if (ARRAY_BUFFER && message.constructor === ArrayBuffer) {
 	      return [new Uint8Array(message), false];
 	    }
-	    if (!isArray(message) && !isView(message)) {
+	    if (isArray(message)) {
+	      return [message, false];
+	    }
+	    if (!ARRAY_BUFFER || !isView(message)) {
 	      throw new Error(INPUT_ERROR);
 	    }
-	    return [message, false];
+	    // read the underlying bytes of any view (Int8Array, DataView, Uint16Array, ...)
+	    return [new Uint8Array(message.buffer, message.byteOffset, message.byteLength), false];
 	  };
 
 	  var empty = function (message) {
@@ -308,7 +312,7 @@ var sha3$1 = {exports: {}};
 	    message = result[0];
 	    var isString = result[1];
 	    var blocks = this.blocks, byteCount = this.byteCount, length = message.length,
-	      blockCount = this.blockCount, index = 0, s = this.s, i, code;
+	      blockCount = this.blockCount, index = 0, s = this.s, i, code, code2;
 
 	    while (index < length) {
 	      if (this.reset) {
@@ -330,12 +334,18 @@ var sha3$1 = {exports: {}};
 	            blocks[i >> 2] |= (0xe0 | (code >> 12)) << SHIFT[i++ & 3];
 	            blocks[i >> 2] |= (0x80 | ((code >> 6) & 0x3f)) << SHIFT[i++ & 3];
 	            blocks[i >> 2] |= (0x80 | (code & 0x3f)) << SHIFT[i++ & 3];
-	          } else {
-	            code = 0x10000 + (((code & 0x3ff) << 10) | (message.charCodeAt(++index) & 0x3ff));
+	          } else if (code < 0xdc00 && (code2 = message.charCodeAt(index + 1)) >= 0xdc00 && code2 < 0xe000) {
+	            ++index;
+	            code = 0x10000 + (((code & 0x3ff) << 10) | (code2 & 0x3ff));
 	            blocks[i >> 2] |= (0xf0 | (code >> 18)) << SHIFT[i++ & 3];
 	            blocks[i >> 2] |= (0x80 | ((code >> 12) & 0x3f)) << SHIFT[i++ & 3];
 	            blocks[i >> 2] |= (0x80 | ((code >> 6) & 0x3f)) << SHIFT[i++ & 3];
 	            blocks[i >> 2] |= (0x80 | (code & 0x3f)) << SHIFT[i++ & 3];
+	          } else {
+	            // unpaired surrogate: U+FFFD
+	            blocks[i >> 2] |= 0xef << SHIFT[i++ & 3];
+	            blocks[i >> 2] |= 0xbf << SHIFT[i++ & 3];
+	            blocks[i >> 2] |= 0xbd << SHIFT[i++ & 3];
 	          }
 	        }
 	      } else {
@@ -393,9 +403,12 @@ var sha3$1 = {exports: {}};
 	          bytes += 2;
 	        } else if (code < 0xd800 || code >= 0xe000) {
 	          bytes += 3;
-	        } else {
-	          code = 0x10000 + (((code & 0x3ff) << 10) | (str.charCodeAt(++i) & 0x3ff));
+	        } else if (code < 0xdc00 && (code = str.charCodeAt(i + 1)) >= 0xdc00 && code < 0xe000) {
+	          ++i;
 	          bytes += 4;
+	        } else {
+	          // unpaired surrogate: U+FFFD
+	          bytes += 3;
 	        }
 	      }
 	    } else {
@@ -425,7 +438,7 @@ var sha3$1 = {exports: {}};
 	    this.finalized = true;
 	    var blocks = this.blocks, i = this.lastByteIndex, blockCount = this.blockCount, s = this.s;
 	    blocks[i >> 2] |= this.padding[i & 3];
-	    if (this.lastByteIndex === this.byteCount) {
+	    if (this.lastByteIndex >= this.byteCount) {
 	      blocks[0] = blocks[blockCount];
 	      for (i = 1; i < blockCount + 1; ++i) {
 	        blocks[i] = 0;
@@ -573,9 +586,12 @@ var sha3$1 = {exports: {}};
 	        bytes += 2;
 	      } else if (code < 0xd800 || code >= 0xe000) {
 	        bytes += 3;
-	      } else {
+	      } else if (code < 0xdc00 && (code = message.charCodeAt(i + 1)) >= 0xdc00 && code < 0xe000) {
 	        ++i;
 	        bytes += 4;
+	      } else {
+	        // unpaired surrogate: U+FFFD
+	        bytes += 3;
 	      }
 	    }
 	    return bytes;
@@ -681,7 +697,7 @@ var sha3$1 = {exports: {}};
 	    var result = formatMessage(message);
 	    message = result[0];
 	    if (result[1]) {
-	      var bytes = [], length = message.length, index = 0, code, i;
+	      var bytes = [], length = message.length, index = 0, code, code2, i;
 	      for (i = 0; i < length; ++i) {
 	        code = message.charCodeAt(i);
 	        if (code < 0x80) {
@@ -693,12 +709,18 @@ var sha3$1 = {exports: {}};
 	          bytes[index++] = (0xe0 | (code >>> 12));
 	          bytes[index++] = (0x80 | ((code >>> 6) & 0x3f));
 	          bytes[index++] = (0x80 | (code & 0x3f));
-	        } else {
-	          code = 0x10000 + (((code & 0x3ff) << 10) | (message.charCodeAt(++i) & 0x3ff));
+	        } else if (code < 0xdc00 && (code2 = message.charCodeAt(i + 1)) >= 0xdc00 && code2 < 0xe000) {
+	          ++i;
+	          code = 0x10000 + (((code & 0x3ff) << 10) | (code2 & 0x3ff));
 	          bytes[index++] = (0xf0 | (code >>> 18));
 	          bytes[index++] = (0x80 | ((code >>> 12) & 0x3f));
 	          bytes[index++] = (0x80 | ((code >>> 6) & 0x3f));
 	          bytes[index++] = (0x80 | (code & 0x3f));
+	        } else {
+	          // unpaired surrogate: U+FFFD
+	          bytes[index++] = 0xef;
+	          bytes[index++] = 0xbf;
+	          bytes[index++] = 0xbd;
 	        }
 	      }
 	      message = bytes;

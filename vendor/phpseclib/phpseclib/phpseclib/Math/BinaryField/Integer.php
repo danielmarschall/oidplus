@@ -27,11 +27,25 @@ use phpseclib4\Exception\InvalidArgumentException;
 use phpseclib4\Math\{BigInteger, BinaryField};
 use phpseclib4\Math\Common\FiniteField\Integer as Base;
 
+use function chr;
+use function decbin;
+use function ltrim;
+use function max;
+use function ord;
+use function pack;
+use function str_pad;
+use function str_repeat;
+use function strcmp;
+use function strlen;
+use function strrev;
+use function substr;
+use function unpack;
+
 /**
  * Binary Finite Fields
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
+ * @phpstan-consistent-constructor
  */
 class Integer extends Base
 {
@@ -46,31 +60,59 @@ class Integer extends Base
     protected int $instanceID;
 
     /**
+     * Weak references to the live BinaryFields, by instance ID
+     *
+     * Integer's constructor gets its BinaryField from here. They're weak so that this array doesn't keep
+     * the BinaryFields alive; the Integers' own (strong) references in $field do that.
+     *
+     * @var array<int, \WeakReference<BinaryField>>
+     */
+    protected static array $fields = [];
+
+    /**
+     * The BinaryField this Integer belongs to
+     *
+     * Held so that the BinaryField (and, with it, the static per-instance caches that its destructor
+     * clears) lives at least as long as any of its elements.
+     */
+    protected readonly BinaryField $field;
+
+    /**
      * Holds the PrimeField's modulo
      *
      * @var array<int, string>
      */
-    protected static array $modulo;
+    protected static array $modulo = [];
 
     /**
      * Holds a pre-generated function to perform modulo reductions
      *
      * @var callable[]
      */
-    protected static array $reduce;
+    protected static array $reduce = [];
 
-    /**
-     * Default constructor
-     */
-    public function __construct($instanceID, $num = '')
+    public function __construct(int $instanceID, string $num = '')
     {
         $this->instanceID = $instanceID;
+        $field = (static::$fields[$instanceID] ?? null)?->get();
+        if (!isset($field)) {
+            throw new InvalidArgumentException("There's no BinaryField with an instance ID of $instanceID");
+        }
+        $this->field = $field;
         if (!strlen($num)) {
             $this->value = '';
         } else {
             $reduce = static::$reduce[$instanceID];
             $this->value = $reduce($num);
         }
+    }
+
+    /**
+     * Register the BinaryField for a given instance
+     */
+    public static function setField(int $instanceID, BinaryField $field): void
+    {
+        static::$fields[$instanceID] = \WeakReference::create($field);
     }
 
     /**
@@ -84,9 +126,21 @@ class Integer extends Base
     /**
      * Set the modulo for a given instance
      */
-    public static function setRecurringModuloFunction($instanceID, callable $function): void
+    public static function setRecurringModuloFunction(int $instanceID, callable $function): void
     {
         static::$reduce[$instanceID] = $function;
+    }
+
+    /**
+     * Delete the modulo for a given instance
+     */
+    public static function cleanupCache(int $instanceID): void
+    {
+        unset(
+            static::$fields[$instanceID],
+            static::$modulo[$instanceID],
+            static::$reduce[$instanceID]
+        );
     }
 
     /**
@@ -96,7 +150,7 @@ class Integer extends Base
      */
     private static function checkInstance(self $x, self $y): void
     {
-        if ($x->instanceID != $y->instanceID) {
+        if ($x->instanceID !== $y->instanceID) {
             throw new InvalidArgumentException('The instances of the two BinaryField\Integer objects do not match');
         }
     }
@@ -106,9 +160,9 @@ class Integer extends Base
      */
     public function equals(self $x): bool
     {
-        static::checkInstance($this, $x);
+        self::checkInstance($this, $x);
 
-        return $this->value == $x->value;
+        return $this->value === $x->value;
     }
 
     /**
@@ -116,7 +170,7 @@ class Integer extends Base
      */
     public function compare(self $x): int
     {
-        static::checkInstance($this, $x);
+        self::checkInstance($this, $x);
 
         $a = $this->value;
         $b = $x->value;
@@ -156,16 +210,16 @@ class Integer extends Base
         // always going to be 1.
 
         $q = chr(0);
-        $d = static::deg($y);
+        $d = self::deg($y);
         $r = $x;
-        while (($degr = static::deg($r)) >= $d) {
+        while (($degr = self::deg($r)) >= $d) {
             $s = '1' . str_repeat('0', $degr - $d);
             $s = BinaryField::base2ToBase256($s);
             $length = max(strlen($s), strlen($q));
-            $q = !isset($q) ? $s :
+            $q =
                 str_pad($q, $length, "\0", STR_PAD_LEFT) ^
                 str_pad($s, $length, "\0", STR_PAD_LEFT);
-            $s = static::polynomialMultiply($s, $y);
+            $s = self::polynomialMultiply($s, $y);
             $length = max(strlen($r), strlen($s));
             $r = str_pad($r, $length, "\0", STR_PAD_LEFT) ^
                  str_pad($s, $length, "\0", STR_PAD_LEFT);
@@ -184,7 +238,7 @@ class Integer extends Base
         $precomputed = [ltrim($x, "\0")];
         $x = strrev(BinaryField::base256ToBase2($x));
         $y = strrev(BinaryField::base256ToBase2($y));
-        if (strlen($x) == strlen($y)) {
+        if (strlen($x) === strlen($y)) {
             $length = strlen($x);
         } else {
             $length = max(strlen($x), strlen($y));
@@ -219,7 +273,7 @@ class Integer extends Base
      */
     private static function polynomialMultiply(string $x, string $y): string
     {
-        if (strlen($x) == strlen($y)) {
+        if (strlen($x) === strlen($y)) {
             $length = strlen($x);
         } else {
             $length = max(strlen($x), strlen($y));
@@ -228,11 +282,11 @@ class Integer extends Base
         }
 
         switch (true) {
-            case PHP_INT_SIZE == 8 && $length <= 4:
+            case PHP_INT_SIZE === 8 && $length <= 4:
                 return $length != 4 ?
                     self::subMultiply(str_pad($x, 4, "\0", STR_PAD_LEFT), str_pad($y, 4, "\0", STR_PAD_LEFT)) :
                     self::subMultiply($x, $y);
-            case PHP_INT_SIZE == 4 || $length > 32:
+            case PHP_INT_SIZE === 4 || $length > 32:
                 return self::regularPolynomialMultiply($x, $y);
         }
 
@@ -311,7 +365,7 @@ class Integer extends Base
     /**
      * Adds three numbers
      */
-    private static function subAdd3(string $x, string $y, $z): string
+    private static function subAdd3(string $x, string $y, string $z): string
     {
         $length = max(strlen($x), strlen($y), strlen($z));
         $x = str_pad($x, $length, "\0", STR_PAD_LEFT);
@@ -325,7 +379,7 @@ class Integer extends Base
      */
     public function add(self $y): self
     {
-        static::checkInstance($this, $y);
+        self::checkInstance($this, $y);
 
         $length = strlen(static::$modulo[$this->instanceID]);
 
@@ -348,9 +402,9 @@ class Integer extends Base
      */
     public function multiply(self $y): self
     {
-        static::checkInstance($this, $y);
+        self::checkInstance($this, $y);
 
-        return new static($this->instanceID, static::polynomialMultiply($this->value, $y->value));
+        return new static($this->instanceID, self::polynomialMultiply($this->value, $y->value));
     }
 
     /**
@@ -361,20 +415,20 @@ class Integer extends Base
         $remainder0 = static::$modulo[$this->instanceID];
         $remainder1 = $this->value;
 
-        if ($remainder1 == '') {
+        if ($remainder1 === '') {
             return new static($this->instanceID);
         }
 
         $aux0 = "\0";
         $aux1 = "\1";
         while ($remainder1 != "\1") {
-            [$q, $r] = static::polynomialDivide($remainder0, $remainder1);
+            [$q, $r] = self::polynomialDivide($remainder0, $remainder1);
             $remainder0 = $remainder1;
             $remainder1 = $r;
             // the auxiliary in row n is given by the sum of the auxiliary in
             // row n-2 and the product of the quotient and the auxiliary in row
             // n-1
-            $temp = static::polynomialMultiply($aux1, $q);
+            $temp = self::polynomialMultiply($aux1, $q);
             $aux = str_pad($aux0, strlen($temp), "\0", STR_PAD_LEFT) ^
                    str_pad($temp, strlen($aux0), "\0", STR_PAD_LEFT);
             $aux0 = $aux1;
@@ -391,15 +445,13 @@ class Integer extends Base
      */
     public function divide(self $x): self
     {
-        static::checkInstance($this, $x);
+        self::checkInstance($this, $x);
 
         $x = $x->modInverse();
         return $this->multiply($x);
     }
 
     /**
-     * Negate
-     *
      * A negative number can be written as 0-12. With modulos, 0 is the same thing as the modulo
      * so 0-12 is the same thing as modulo-12
      */
@@ -439,14 +491,11 @@ class Integer extends Base
      */
     public function toBits(): string
     {
-        //return str_pad(BinaryField::base256ToBase2($this->value), strlen(static::$modulo[$this->instanceID]), '0', STR_PAD_LEFT);
         return BinaryField::base256ToBase2($this->value);
     }
 
     /**
      * Converts an Integer to a BigInteger
-     *
-     * @return string
      */
     public function toBigInteger(): BigInteger
     {

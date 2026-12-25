@@ -2,14 +2,14 @@
     "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
     "bomFormat": "CycloneDX",
     "specVersion": "1.5",
-    "serialNumber": "urn:uuid:1834e23a-ddd5-4342-a521-3cf85ac7024a",
+    "serialNumber": "urn:uuid:d4617c4c-63fe-4496-afbc-df54bef94e14",
     "version": 1,
     "metadata": {
-        "timestamp": "2026-12-15T23:24:07Z",
+        "timestamp": "2026-12-25T22:44:29Z",
         "tools": [
             {
                 "name": "composer",
-                "version": "2.10.3"
+                "version": "2.11.4"
             },
             {
                 "vendor": "cyclonedx",
@@ -18,13 +18,13 @@
                 "externalReferences": [
                     {
                         "type": "distribution",
-                        "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-composer/zipball/c77ccdf849fc011f7dcfbaacb630259d45902e92",
-                        "comment": "dist reference: c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                        "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-composer/zipball/934440a5ef7c3c3cdb58c3c3d389d412630ccbf6",
+                        "comment": "dist reference: 934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                     },
                     {
                         "type": "vcs",
                         "url": "https://github.com/CycloneDX/cyclonedx-php-composer.git",
-                        "comment": "source reference: c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                        "comment": "source reference: 934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                     },
                     {
                         "type": "website",
@@ -50,13 +50,13 @@
                 "externalReferences": [
                     {
                         "type": "distribution",
-                        "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-library/zipball/15231432fca661b19f02bfb93131d8391f120723",
-                        "comment": "dist reference: 15231432fca661b19f02bfb93131d8391f120723"
+                        "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-library/zipball/a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4",
+                        "comment": "dist reference: a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                     },
                     {
                         "type": "vcs",
                         "url": "https://github.com/CycloneDX/cyclonedx-php-library.git",
-                        "comment": "source reference: 15231432fca661b19f02bfb93131d8391f120723"
+                        "comment": "source reference: a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                     },
                     {
                         "type": "website",
@@ -82,10 +82,10 @@
             }
         ],
         "component": {
-            "bom-ref": "danielmarschall/oidplus-2.0.3.4",
+            "bom-ref": "danielmarschall/oidplus-2.0.3.5",
             "type": "application",
             "name": "oidplus",
-            "version": "2.0.3.4",
+            "version": "2.0.3.5",
             "group": "danielmarschall",
             "description": "OIDplus 2.0",
             "author": "Daniel Marschall",
@@ -96,7 +96,7 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/danielmarschall/oidplus@2.0.3.4",
+            "purl": "pkg:composer/danielmarschall/oidplus@2.0.3.5",
             "externalReferences": [
                 {
                     "type": "website",
@@ -258,13 +258,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/composer/spdx-licenses/zipball/420cadb71c8d06a9d5ea230fced5743da8e10e9a",
-                    "comment": "dist reference: 420cadb71c8d06a9d5ea230fced5743da8e10e9a"
+                    "url": "https://api.github.com/repos/composer/spdx-licenses/zipball/09ec417689d97b583327af30e6f422f303c2f68e",
+                    "comment": "dist reference: 09ec417689d97b583327af30e6f422f303c2f68e"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/composer/spdx-licenses.git",
-                    "comment": "source reference: 420cadb71c8d06a9d5ea230fced5743da8e10e9a"
+                    "comment": "source reference: 09ec417689d97b583327af30e6f422f303c2f68e"
                 },
                 {
                     "type": "chat",
@@ -285,11 +285,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "420cadb71c8d06a9d5ea230fced5743da8e10e9a"
+                    "value": "09ec417689d97b583327af30e6f422f303c2f68e"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "420cadb71c8d06a9d5ea230fced5743da8e10e9a"
+                    "value": "09ec417689d97b583327af30e6f422f303c2f68e"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -298,10 +298,10 @@
             ]
         },
         {
-            "bom-ref": "cyclonedx/cyclonedx-library-dev-master",
+            "bom-ref": "cyclonedx/cyclonedx-library-4.9999999.9999999.9999999-dev",
             "type": "library",
             "name": "cyclonedx-library",
-            "version": "dev-master",
+            "version": "4.x-dev",
             "group": "cyclonedx",
             "description": "Work with CycloneDX documents.",
             "author": "Jan Kowalleck",
@@ -312,17 +312,17 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/cyclonedx/cyclonedx-library@dev-master",
+            "purl": "pkg:composer/cyclonedx/cyclonedx-library@4.x-dev",
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-library/zipball/15231432fca661b19f02bfb93131d8391f120723",
-                    "comment": "dist reference: 15231432fca661b19f02bfb93131d8391f120723"
+                    "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-library/zipball/a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4",
+                    "comment": "dist reference: a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/CycloneDX/cyclonedx-php-library.git",
-                    "comment": "source reference: 15231432fca661b19f02bfb93131d8391f120723"
+                    "comment": "source reference: a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                 },
                 {
                     "type": "website",
@@ -348,11 +348,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "15231432fca661b19f02bfb93131d8391f120723"
+                    "value": "a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "15231432fca661b19f02bfb93131d8391f120723"
+                    "value": "a99d940fad1b091fe48f41b6ef1b5960bbb0fbd4"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -361,10 +361,10 @@
             ]
         },
         {
-            "bom-ref": "cyclonedx/cyclonedx-php-composer-dev-master",
+            "bom-ref": "cyclonedx/cyclonedx-php-composer-6.9999999.9999999.9999999-dev",
             "type": "library",
             "name": "cyclonedx-php-composer",
-            "version": "dev-master",
+            "version": "6.x-dev",
             "group": "cyclonedx",
             "description": "Creates CycloneDX Software Bill-of-Materials (SBOM) from PHP Composer projects",
             "author": "Jan Kowalleck",
@@ -375,17 +375,17 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/cyclonedx/cyclonedx-php-composer@dev-master",
+            "purl": "pkg:composer/cyclonedx/cyclonedx-php-composer@6.x-dev",
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-composer/zipball/c77ccdf849fc011f7dcfbaacb630259d45902e92",
-                    "comment": "dist reference: c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                    "url": "https://api.github.com/repos/CycloneDX/cyclonedx-php-composer/zipball/934440a5ef7c3c3cdb58c3c3d389d412630ccbf6",
+                    "comment": "dist reference: 934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/CycloneDX/cyclonedx-php-composer.git",
-                    "comment": "source reference: c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                    "comment": "source reference: 934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                 },
                 {
                     "type": "website",
@@ -406,11 +406,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                    "value": "934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "c77ccdf849fc011f7dcfbaacb630259d45902e92"
+                    "value": "934440a5ef7c3c3cdb58c3c3d389d412630ccbf6"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -785,13 +785,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/danielmarschall/vnag/zipball/82e606b0621e33eb785ef827e8a13cbff8e2194a",
-                    "comment": "dist reference: 82e606b0621e33eb785ef827e8a13cbff8e2194a"
+                    "url": "https://api.github.com/repos/danielmarschall/vnag/zipball/763d24a5869483928ae16f37bb018fc7167f0f53",
+                    "comment": "dist reference: 763d24a5869483928ae16f37bb018fc7167f0f53"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/danielmarschall/vnag.git",
-                    "comment": "source reference: 82e606b0621e33eb785ef827e8a13cbff8e2194a"
+                    "comment": "source reference: 763d24a5869483928ae16f37bb018fc7167f0f53"
                 },
                 {
                     "type": "website",
@@ -812,11 +812,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "82e606b0621e33eb785ef827e8a13cbff8e2194a"
+                    "value": "763d24a5869483928ae16f37bb018fc7167f0f53"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "82e606b0621e33eb785ef827e8a13cbff8e2194a"
+                    "value": "763d24a5869483928ae16f37bb018fc7167f0f53"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -912,13 +912,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/googleapis/php-jwt/zipball/70c52215972ec6cf086c13d087fc68cdbb02e378",
-                    "comment": "dist reference: 70c52215972ec6cf086c13d087fc68cdbb02e378"
+                    "url": "https://api.github.com/repos/googleapis/php-jwt/zipball/3fa0862d301f0a84395ae359332315206ae64bf3",
+                    "comment": "dist reference: 3fa0862d301f0a84395ae359332315206ae64bf3"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/googleapis/php-jwt.git",
-                    "comment": "source reference: 70c52215972ec6cf086c13d087fc68cdbb02e378"
+                    "comment": "source reference: 3fa0862d301f0a84395ae359332315206ae64bf3"
                 },
                 {
                     "type": "website",
@@ -932,18 +932,18 @@
                 },
                 {
                     "type": "vcs",
-                    "url": "https://github.com/googleapis/php-jwt/tree/main",
+                    "url": "https://github.com/googleapis/php-jwt/tree/v7.3.1",
                     "comment": "as detected from Composer manifest 'support.source'"
                 }
             ],
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "70c52215972ec6cf086c13d087fc68cdbb02e378"
+                    "value": "3fa0862d301f0a84395ae359332315206ae64bf3"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "70c52215972ec6cf086c13d087fc68cdbb02e378"
+                    "value": "3fa0862d301f0a84395ae359332315206ae64bf3"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1007,13 +1007,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/matthiasmullie/minify/zipball/76ba4a5f555fd7bf4aa408af608e991569076671",
-                    "comment": "dist reference: 76ba4a5f555fd7bf4aa408af608e991569076671"
+                    "url": "https://api.github.com/repos/matthiasmullie/minify/zipball/6108268a7f1e01072880a7ac6613e5be891a5a4b",
+                    "comment": "dist reference: 6108268a7f1e01072880a7ac6613e5be891a5a4b"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/matthiasmullie/minify.git",
-                    "comment": "source reference: 76ba4a5f555fd7bf4aa408af608e991569076671"
+                    "comment": "source reference: 6108268a7f1e01072880a7ac6613e5be891a5a4b"
                 },
                 {
                     "type": "website",
@@ -1027,18 +1027,18 @@
                 },
                 {
                     "type": "vcs",
-                    "url": "https://github.com/matthiasmullie/minify/tree/1.3.75",
+                    "url": "https://github.com/matthiasmullie/minify/tree/master",
                     "comment": "as detected from Composer manifest 'support.source'"
                 }
             ],
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "76ba4a5f555fd7bf4aa408af608e991569076671"
+                    "value": "6108268a7f1e01072880a7ac6613e5be891a5a4b"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "76ba4a5f555fd7bf4aa408af608e991569076671"
+                    "value": "6108268a7f1e01072880a7ac6613e5be891a5a4b"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1123,13 +1123,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/opis/json-schema/zipball/85d8523cc5cff5494efaf54112605290d394b67e",
-                    "comment": "dist reference: 85d8523cc5cff5494efaf54112605290d394b67e"
+                    "url": "https://api.github.com/repos/opis/json-schema/zipball/2b97a2badb5578a5cd89a7817ae71bd32680b58e",
+                    "comment": "dist reference: 2b97a2badb5578a5cd89a7817ae71bd32680b58e"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/opis/json-schema.git",
-                    "comment": "source reference: 85d8523cc5cff5494efaf54112605290d394b67e"
+                    "comment": "source reference: 2b97a2badb5578a5cd89a7817ae71bd32680b58e"
                 },
                 {
                     "type": "website",
@@ -1150,11 +1150,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "85d8523cc5cff5494efaf54112605290d394b67e"
+                    "value": "2b97a2badb5578a5cd89a7817ae71bd32680b58e"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "85d8523cc5cff5494efaf54112605290d394b67e"
+                    "value": "2b97a2badb5578a5cd89a7817ae71bd32680b58e"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1181,13 +1181,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/opis/string/zipball/3e4d2aaff518ac518530b89bb26ed40f4503635e",
-                    "comment": "dist reference: 3e4d2aaff518ac518530b89bb26ed40f4503635e"
+                    "url": "https://api.github.com/repos/opis/string/zipball/65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0",
+                    "comment": "dist reference: 65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/opis/string.git",
-                    "comment": "source reference: 3e4d2aaff518ac518530b89bb26ed40f4503635e"
+                    "comment": "source reference: 65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0"
                 },
                 {
                     "type": "website",
@@ -1208,11 +1208,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "3e4d2aaff518ac518530b89bb26ed40f4503635e"
+                    "value": "65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "3e4d2aaff518ac518530b89bb26ed40f4503635e"
+                    "value": "65a35f1ea2cd5eb8f9f0022ea861d2a0194c93a0"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1239,13 +1239,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/opis/uri/zipball/e135d17b5fc9c51ac58b4cf46acc12e70573fc40",
-                    "comment": "dist reference: e135d17b5fc9c51ac58b4cf46acc12e70573fc40"
+                    "url": "https://api.github.com/repos/opis/uri/zipball/0b6787d651bdd63b41481690ff0dc4af29bc7180",
+                    "comment": "dist reference: 0b6787d651bdd63b41481690ff0dc4af29bc7180"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/opis/uri.git",
-                    "comment": "source reference: e135d17b5fc9c51ac58b4cf46acc12e70573fc40"
+                    "comment": "source reference: 0b6787d651bdd63b41481690ff0dc4af29bc7180"
                 },
                 {
                     "type": "website",
@@ -1266,11 +1266,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "e135d17b5fc9c51ac58b4cf46acc12e70573fc40"
+                    "value": "0b6787d651bdd63b41481690ff0dc4af29bc7180"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "e135d17b5fc9c51ac58b4cf46acc12e70573fc40"
+                    "value": "0b6787d651bdd63b41481690ff0dc4af29bc7180"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1279,10 +1279,10 @@
             ]
         },
         {
-            "bom-ref": "package-url/packageurl-php-1.1.2.0",
+            "bom-ref": "package-url/packageurl-php-1.9999999.9999999.9999999-dev",
             "type": "library",
             "name": "packageurl-php",
-            "version": "1.1.2",
+            "version": "1.x-dev",
             "group": "package-url",
             "description": "Builder and parser based on the package URL (purl) specification.",
             "author": "Jan Kowalleck",
@@ -1293,7 +1293,7 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/package-url/packageurl-php@1.1.2",
+            "purl": "pkg:composer/package-url/packageurl-php@1.x-dev",
             "externalReferences": [
                 {
                     "type": "distribution",
@@ -1337,10 +1337,10 @@
             ]
         },
         {
-            "bom-ref": "paragonie/constant_time_encoding-3.1.3.0",
+            "bom-ref": "paragonie/constant_time_encoding-3.1.5.0",
             "type": "library",
             "name": "constant_time_encoding",
-            "version": "v3.1.3",
+            "version": "v3.1.5",
             "group": "paragonie",
             "description": "Constant-time Implementations of RFC 4648 Encoding (Base-64, Base-32, Base-16)",
             "author": "Paragon Initiative Enterprises, Steve 'Sc00bz' Thomas",
@@ -1351,17 +1351,17 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/paragonie/constant_time_encoding@v3.1.3",
+            "purl": "pkg:composer/paragonie/constant_time_encoding@v3.1.5",
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/paragonie/constant_time_encoding/zipball/d5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77",
-                    "comment": "dist reference: d5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77"
+                    "url": "https://api.github.com/repos/paragonie/constant_time_encoding/zipball/ceed38ba49d98b85808edfc4f04750ff61eb9739",
+                    "comment": "dist reference: ceed38ba49d98b85808edfc4f04750ff61eb9739"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/paragonie/constant_time_encoding.git",
-                    "comment": "source reference: d5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77"
+                    "comment": "source reference: ceed38ba49d98b85808edfc4f04750ff61eb9739"
                 },
                 {
                     "type": "other",
@@ -1382,11 +1382,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "d5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77"
+                    "value": "ceed38ba49d98b85808edfc4f04750ff61eb9739"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "d5b01a39b3415c2cd581d3bd3a3575c1ebbd8e77"
+                    "value": "ceed38ba49d98b85808edfc4f04750ff61eb9739"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1413,13 +1413,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/9ed2f646634a456f631db61ad40474b3a6ead506",
-                    "comment": "dist reference: 9ed2f646634a456f631db61ad40474b3a6ead506"
+                    "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037",
+                    "comment": "dist reference: f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/phpseclib/phpseclib.git",
-                    "comment": "source reference: 9ed2f646634a456f631db61ad40474b3a6ead506"
+                    "comment": "source reference: f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037"
                 },
                 {
                     "type": "website",
@@ -1440,43 +1440,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "9ed2f646634a456f631db61ad40474b3a6ead506"
+                    "value": "f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "9ed2f646634a456f631db61ad40474b3a6ead506"
-                },
-                {
-                    "name": "cdx:composer:package:type",
-                    "value": "library"
-                }
-            ]
-        },
-        {
-            "bom-ref": "script47/bs5-utils-dev-master",
-            "type": "library",
-            "name": "bs5-utils",
-            "version": "master",
-            "group": "script47",
-            "licenses": [
-                {
-                    "license": {
-                        "id": "MIT"
-                    }
-                }
-            ],
-            "purl": "pkg:composer/script47/bs5-utils@master",
-            "externalReferences": [
-                {
-                    "type": "vcs",
-                    "url": "https://github.com/Script47/bs5-utils",
-                    "comment": "source reference: master"
-                }
-            ],
-            "properties": [
-                {
-                    "name": "cdx:composer:package:sourceReference",
-                    "value": "master"
+                    "value": "f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1593,13 +1561,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/d3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6",
-                    "comment": "dist reference: d3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6"
+                    "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/405fab322b57b5de45db8af1b1ef00d2190c8637",
+                    "comment": "dist reference: 405fab322b57b5de45db8af1b1ef00d2190c8637"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/symfony/polyfill-mbstring.git",
-                    "comment": "source reference: d3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6"
+                    "comment": "source reference: 405fab322b57b5de45db8af1b1ef00d2190c8637"
                 },
                 {
                     "type": "website",
@@ -1615,11 +1583,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "d3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6"
+                    "value": "405fab322b57b5de45db8af1b1ef00d2190c8637"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "d3d318bad5e7a1bfbd026009c8bfb8d8f99ae6b6"
+                    "value": "405fab322b57b5de45db8af1b1ef00d2190c8637"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1646,13 +1614,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/symfony/polyfill-php82/zipball/002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b",
-                    "comment": "dist reference: 002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b"
+                    "url": "https://api.github.com/repos/symfony/polyfill-php82/zipball/843bbe8b2a7934307b749751eede0f111f5d1cfc",
+                    "comment": "dist reference: 843bbe8b2a7934307b749751eede0f111f5d1cfc"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/symfony/polyfill-php82.git",
-                    "comment": "source reference: 002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b"
+                    "comment": "source reference: 843bbe8b2a7934307b749751eede0f111f5d1cfc"
                 },
                 {
                     "type": "website",
@@ -1668,11 +1636,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b"
+                    "value": "843bbe8b2a7934307b749751eede0f111f5d1cfc"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "002dc0cfe5fd4ed6033d48f27d4f19a486c4b04b"
+                    "value": "843bbe8b2a7934307b749751eede0f111f5d1cfc"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1681,10 +1649,10 @@
             ]
         },
         {
-            "bom-ref": "tinymce/tinymce-8.9.0.0",
+            "bom-ref": "tinymce/tinymce-dev-master",
             "type": "library",
             "name": "tinymce",
-            "version": "8.9.0",
+            "version": "dev-master",
             "group": "tinymce",
             "description": "Web based JavaScript HTML WYSIWYG editor control.",
             "licenses": [
@@ -1694,17 +1662,17 @@
                     }
                 }
             ],
-            "purl": "pkg:composer/tinymce/tinymce@8.9.0",
+            "purl": "pkg:composer/tinymce/tinymce@dev-master",
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/tinymce/tinymce-dist/zipball/091dfa397f303c8330a970f52946d9a4b89ac87e",
-                    "comment": "dist reference: 091dfa397f303c8330a970f52946d9a4b89ac87e"
+                    "url": "https://api.github.com/repos/tinymce/tinymce-dist/zipball/82e89b18f0391e3e14dd588489bffadb8ae65d7c",
+                    "comment": "dist reference: 82e89b18f0391e3e14dd588489bffadb8ae65d7c"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/tinymce/tinymce-dist.git",
-                    "comment": "source reference: 091dfa397f303c8330a970f52946d9a4b89ac87e"
+                    "comment": "source reference: 82e89b18f0391e3e14dd588489bffadb8ae65d7c"
                 },
                 {
                     "type": "website",
@@ -1713,18 +1681,18 @@
                 },
                 {
                     "type": "vcs",
-                    "url": "https://github.com/tinymce/tinymce-dist/tree/8.9.0",
+                    "url": "https://github.com/tinymce/tinymce-dist/tree/8.12.0",
                     "comment": "as detected from Composer manifest 'support.source'"
                 }
             ],
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "091dfa397f303c8330a970f52946d9a4b89ac87e"
+                    "value": "82e89b18f0391e3e14dd588489bffadb8ae65d7c"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "091dfa397f303c8330a970f52946d9a4b89ac87e"
+                    "value": "82e89b18f0391e3e14dd588489bffadb8ae65d7c"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1751,13 +1719,13 @@
             "externalReferences": [
                 {
                     "type": "distribution",
-                    "url": "https://api.github.com/repos/twbs/bootstrap/zipball/12cb8b902d175a0d612f1280f58b386a09921a16",
-                    "comment": "dist reference: 12cb8b902d175a0d612f1280f58b386a09921a16"
+                    "url": "https://api.github.com/repos/twbs/bootstrap/zipball/1ad03a13b2e7d34cee40289282ddbfe941108d06",
+                    "comment": "dist reference: 1ad03a13b2e7d34cee40289282ddbfe941108d06"
                 },
                 {
                     "type": "vcs",
                     "url": "https://github.com/twbs/bootstrap.git",
-                    "comment": "source reference: 12cb8b902d175a0d612f1280f58b386a09921a16"
+                    "comment": "source reference: 1ad03a13b2e7d34cee40289282ddbfe941108d06"
                 },
                 {
                     "type": "website",
@@ -1778,11 +1746,11 @@
             "properties": [
                 {
                     "name": "cdx:composer:package:distReference",
-                    "value": "12cb8b902d175a0d612f1280f58b386a09921a16"
+                    "value": "1ad03a13b2e7d34cee40289282ddbfe941108d06"
                 },
                 {
                     "name": "cdx:composer:package:sourceReference",
-                    "value": "12cb8b902d175a0d612f1280f58b386a09921a16"
+                    "value": "1ad03a13b2e7d34cee40289282ddbfe941108d06"
                 },
                 {
                     "name": "cdx:composer:package:type",
@@ -1921,17 +1889,17 @@
             "ref": "composer/spdx-licenses-dev-main"
         },
         {
-            "ref": "cyclonedx/cyclonedx-library-dev-master",
+            "ref": "cyclonedx/cyclonedx-library-4.9999999.9999999.9999999-dev",
             "dependsOn": [
                 "opis/json-schema-dev-master"
             ]
         },
         {
-            "ref": "cyclonedx/cyclonedx-php-composer-dev-master",
+            "ref": "cyclonedx/cyclonedx-php-composer-6.9999999.9999999.9999999-dev",
             "dependsOn": [
                 "composer/spdx-licenses-dev-main",
-                "cyclonedx/cyclonedx-library-dev-master",
-                "package-url/packageurl-php-1.1.2.0"
+                "cyclonedx/cyclonedx-library-4.9999999.9999999.9999999-dev",
+                "package-url/packageurl-php-1.9999999.9999999.9999999-dev"
             ]
         },
         {
@@ -1993,20 +1961,17 @@
             ]
         },
         {
-            "ref": "package-url/packageurl-php-1.1.2.0"
+            "ref": "package-url/packageurl-php-1.9999999.9999999.9999999-dev"
         },
         {
-            "ref": "paragonie/constant_time_encoding-3.1.3.0"
+            "ref": "paragonie/constant_time_encoding-3.1.5.0"
         },
         {
             "ref": "phpseclib/phpseclib-dev-master",
             "dependsOn": [
-                "paragonie/constant_time_encoding-3.1.3.0",
+                "paragonie/constant_time_encoding-3.1.5.0",
                 "symfony/polyfill-php82-1.9999999.9999999.9999999-dev"
             ]
-        },
-        {
-            "ref": "script47/bs5-utils-dev-master"
         },
         {
             "ref": "spamspan/spamspan-dev-master"
@@ -2024,7 +1989,7 @@
             "ref": "symfony/polyfill-php82-1.9999999.9999999.9999999-dev"
         },
         {
-            "ref": "tinymce/tinymce-8.9.0.0"
+            "ref": "tinymce/tinymce-dev-master"
         },
         {
             "ref": "twbs/bootstrap-dev-main"
@@ -2039,13 +2004,13 @@
             ]
         },
         {
-            "ref": "danielmarschall/oidplus-2.0.3.4",
+            "ref": "danielmarschall/oidplus-2.0.3.5",
             "dependsOn": [
                 "components/jquery-dev-master",
                 "components/jqueryui-dev-master",
                 "matthiasmullie/minify-dev-master",
                 "firebase/php-jwt-dev-main",
-                "tinymce/tinymce-8.9.0.0",
+                "tinymce/tinymce-dev-master",
                 "dcodeio/bcrypt.js-2.4.3.0",
                 "danielmarschall/vnag-dev-master",
                 "danielmarschall/uuid_mac_utils-dev-master",
@@ -2060,11 +2025,10 @@
                 "emn178/js-sha3-dev-master",
                 "tweeb/tinymce-i18n-dev-master",
                 "phpseclib/phpseclib-dev-master",
-                "script47/bs5-utils-dev-master",
                 "danielmarschall/glip-dev-master",
                 "spomky-labs/php-punycode-dev-master",
                 "danielmarschall/oidinfo_api-dev-master",
-                "cyclonedx/cyclonedx-php-composer-dev-master"
+                "cyclonedx/cyclonedx-php-composer-6.9999999.9999999.9999999-dev"
             ]
         }
     ]

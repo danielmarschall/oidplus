@@ -24,6 +24,16 @@ use phpseclib4\Exception\{
 };
 use phpseclib4\File\ASN1;
 
+use function chunk_split;
+use function md5;
+use function preg_match;
+use function preg_replace;
+use function random_bytes;
+use function strlen;
+use function strtoupper;
+use function substr;
+use function trim;
+
 /**
  * PKCS1 Formatted Key Handler
  *
@@ -31,9 +41,6 @@ use phpseclib4\File\ASN1;
  */
 abstract class PKCS1 extends PKCS
 {
-    /**
-     * Default encryption algorithm
-     */
     private static string $defaultEncryptionAlgorithm = 'AES-128-CBC';
 
     /**
@@ -49,15 +56,10 @@ abstract class PKCS1 extends PKCS
      */
     private static function getEncryptionMode(string $mode): string
     {
-        switch ($mode) {
-            case 'CBC':
-            case 'ECB':
-            case 'CFB':
-            case 'OFB':
-            case 'CTR':
-                return $mode;
-        }
-        throw new UnsupportedValueException('Unsupported block cipher mode of operation');
+        return match ($mode) {
+            'CBC', 'ECB', 'CFB', 'OFB', 'CTR' => $mode,
+            default => throw new UnsupportedValueException('Unsupported block cipher mode of operation'),
+        };
     }
 
     /**
@@ -118,7 +120,9 @@ abstract class PKCS1 extends PKCS
            implementation are part of the standard, as well.
 
            * OpenSSL is the de facto standard.  It's utilized by OpenSSH and other projects */
-        if (preg_match('#DEK-Info: (.+),(.+)#', $key, $matches)) {
+        // anchored like the Proc-Type / DEK-Info removal below; unanchored, a line with lots of
+        // "DEK-Info: "s and no comma took quadratic time on PHP < 7.2 or without PCRE's JIT
+        if (preg_match('#^DEK-Info: (.+),(.+)#m', $key, $matches)) {
             if (!isset($password)) {
                 throw new PasswordNeededException('Unable to perform decryption without some sort of password');
             }
@@ -135,12 +139,12 @@ abstract class PKCS1 extends PKCS
             $crypto->setIV($iv);
             $key = $crypto->decrypt($ciphertext);
         } else {
-            if (self::$format != self::MODE_DER) {
+            if (self::$format !== self::MODE_DER) {
                 try {
                     $decoded = ASN1::extractBER($key);
                     $key = $decoded;
                 } catch (\Exception $e) {
-                    if (self::$format == self::MODE_PEM) {
+                    if (self::$format === self::MODE_PEM) {
                         throw $e;
                     }
                 }
@@ -152,6 +156,8 @@ abstract class PKCS1 extends PKCS
 
     /**
      * Wrap a private key appropriately
+     *
+     * @param array{encryptionAlgorithm?: string, ...} $options
      */
     protected static function wrapPrivateKey(
         #[\SensitiveParameter] string $key,

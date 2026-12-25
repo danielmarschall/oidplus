@@ -40,11 +40,18 @@ use phpseclib4\File\ASN1\Maps;
 use phpseclib4\Math\BigInteger;
 use phpseclib4\Math\Common\FiniteField\Integer;
 
+use function chunk_split;
+use function is_array;
+use function str_contains;
+use function strlen;
+use function strpos;
+use function strspn;
+use function substr;
+
 /**
  * "PKCS1" (RFC5915) Formatted EC Key Handler
  *
  * @author  Jim Wigginton <terrafrost@php.net>
- * @psalm-api
  */
 abstract class PKCS1 extends Progenitor
 {
@@ -52,6 +59,14 @@ abstract class PKCS1 extends Progenitor
 
     /**
      * Break a public or private key down into its constituent components
+     *
+     * @return array{
+     *     curve: BaseCurve,
+     * }|array{
+     *     curve: BaseCurve,
+     *     dA: BigInteger,
+     *     QA: list<Integer>,
+     * }
      */
     public static function load(
         #[\SensitiveParameter] string $key,
@@ -62,17 +77,15 @@ abstract class PKCS1 extends Progenitor
         if (str_contains($key, 'BEGIN EC PARAMETERS') && str_contains($key, 'BEGIN EC PRIVATE KEY')) {
             $components = [];
 
-            preg_match('#-*BEGIN EC PRIVATE KEY-*[^-]*-*END EC PRIVATE KEY-*#s', $key, $matches);
-            $decoded = parent::loadHelper($matches[0], $password);
+            $decoded = parent::loadHelper(self::extractPEM($key, 'EC PRIVATE KEY'), $password);
             $decoded = ASN1::decodeBER($decoded);
-            $ecPrivate = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray();
+            $ecPrivate = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray(); // @phpstan-ignore method.notFound
 
             if (isset($ecPrivate['parameters'])) {
                 $components['curve'] = self::loadCurveByParam($ecPrivate['parameters']);
             }
 
-            preg_match('#-*BEGIN EC PARAMETERS-*[^-]*-*END EC PARAMETERS-*#s', $key, $matches);
-            $decoded = parent::loadHelper($matches[0], '');
+            $decoded = parent::loadHelper(self::extractPEM($key, 'EC PARAMETERS'), '');
             $decoded = ASN1::decodeBER($decoded);
             $ecParams = ASN1::map($decoded, Maps\ECParameters::MAP)->toArray();
             $ecParams = self::loadCurveByParam($ecParams);
@@ -83,9 +96,7 @@ abstract class PKCS1 extends Progenitor
                 throw new UnexpectedValueException('EC PARAMETERS does not correspond to EC PRIVATE KEY');
             }
 
-            if (!isset($components['curve'])) {
-                $components['curve'] = $ecParams;
-            }
+            $components['curve'] ??= $ecParams;
 
             $components['dA'] = new BigInteger((string) $ecPrivate['privateKey'], 256);
             $components['curve']->rangeCheck($components['dA']);
@@ -109,7 +120,7 @@ abstract class PKCS1 extends Progenitor
             return ['curve' => self::loadCurveByParam($key)];
         }
 
-        $key = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray();
+        $key = ASN1::map($decoded, Maps\ECPrivateKey::MAP)->toArray(); // @phpstan-ignore method.notFound
         if (!isset($key['parameters'])) {
             throw new UnexpectedValueException('Key cannot be loaded without parameters');
         }
@@ -117,6 +128,7 @@ abstract class PKCS1 extends Progenitor
         $components = [];
         $components['curve'] = self::loadCurveByParam($key['parameters']);
         $components['dA'] = new BigInteger((string) $key['privateKey'], 256);
+        $components['curve']->rangeCheck($components['dA']);
         $components['QA'] = isset($key['publicKey']) ?
             self::extractPoint((string) $key['publicKey'], $components['curve']) :
             $components['curve']->multiplyPoint($components['curve']->getBasePoint(), $components['dA']);
@@ -125,7 +137,32 @@ abstract class PKCS1 extends Progenitor
     }
 
     /**
+     * Extract a PEM block
+     *
+     * This used to be done with a regex but certain inputs made the regex take quadratic time
+     */
+    private static function extractPEM(#[\SensitiveParameter] string $key, string $label): string
+    {
+        $start = strpos($key, "BEGIN $label");
+        if ($start === false) {
+            throw new UnexpectedValueException("Unable to find $label");
+        }
+        $end = strpos($key, "END $label", $start);
+        if ($end === false) {
+            throw new UnexpectedValueException("Unable to find $label");
+        }
+        $end += strlen("END $label");
+        while ($start > 0 && $key[$start - 1] === '-') {
+            $start--;
+        }
+        $end += strspn($key, '-', $end);
+        return substr($key, $start, $end - $start);
+    }
+
+    /**
      * Convert EC parameters to the appropriate format
+     *
+     * @param array{namedCurve?: bool, ...} $options
      */
     public static function saveParameters(BaseCurve $curve, array $options = []): string
     {
@@ -146,7 +183,7 @@ abstract class PKCS1 extends Progenitor
      * Convert a private key to the appropriate format.
 ?     *
      * @param Integer[] $publicKey
-     * @psalm-suppress PossiblyUnusedParam
+     * @param array{encryptionAlgorithm?: string, ...} $options
      */
     public static function savePrivateKey(
         #[\SensitiveParameter] BigInteger $privateKey,
