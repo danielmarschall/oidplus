@@ -3,7 +3,7 @@
 /*
  * Color Utils for PHP
  * Copyright 2019 - 2026 Daniel Marschall, ViaThinkSoft
- * Revision 2026-07-15
+ * Revision 2026-12-25
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -103,8 +103,73 @@ function rgb2html($r, $g=-1, $b=-1) {
 	return '#'.$color;
 }
 
-// TODO: Also support hsl() and hsla() color schemes
+function oklchToRgb(float $L, float $C, float $H): array {
+
+	$a = $C * cos(deg2rad($H));
+	$b = $C * sin(deg2rad($H));
+
+	$l_ = $L + 0.3963377774 * $a + 0.2158037573 * $b;
+	$m_ = $L - 0.1055613458 * $a - 0.0638541728 * $b;
+	$s_ = $L - 0.0894841775 * $a - 1.2914855480 * $b;
+
+	$l = $l_ ** 3;
+	$m = $m_ ** 3;
+	$s = $s_ ** 3;
+
+	// Linear sRGB
+	$r =  4.0767416621 * $l - 3.3077115913 * $m + 0.2309699292 * $s;
+	$g = -1.2684380046 * $l + 2.6097574011 * $m - 0.3413193965 * $s;
+	$b = -0.0041960863 * $l - 0.7034186147 * $m + 1.7076147010 * $s;
+
+	// Linear RGB -> sRGB
+	$encode = function($v) {
+		$v = max(0, min(1, $v));
+
+		if ($v <= 0.0031308) {
+			return 12.92 * $v;
+		}
+
+		return 1.055 * pow($v, 1 / 2.4) - 0.055;
+	};
+
+	return [
+		(int)round($encode($r) * 255),
+		(int)round($encode($g) * 255),
+		(int)round($encode($b) * 255)
+	];
+}
+
+function cssOklchComponent($value, $scale = 1.0): float {
+	if (strtolower($value) === 'none') return 0.0;
+
+	if (substr($value, -1) === '%') {
+		return ((float)substr($value, 0, -1) / 100) * $scale;
+	}
+
+	return (float)$value;
+}
+
+function cssHueToDegrees($value): float {
+
+	if (strtolower($value) === 'none') return 0.0;
+
+	if (preg_match('/(deg|grad|rad|turn)$/i', $value, $m)) {
+		$unit = strtolower($m[1]);
+		$value = (float)substr($value, 0, -strlen($m[1]));
+
+		switch ($unit) {
+			case 'grad': return $value * 0.9;
+			case 'rad':  return rad2deg($value);
+			case 'turn': return $value * 360;
+			default:     return $value;
+		}
+	}
+
+	return (float)$value;
+}
+
 function changeCSSWithRgbFunction($css_content, $rgb_function) {
+	// TODO: Also support hsl() and hsla() color schemes
 
 	$i = 0;
 	do {
@@ -154,6 +219,34 @@ function changeCSSWithRgbFunction($css_content, $rgb_function) {
 			$rgb_function($r,$g,$b);
 			return "-rgb:$r,$g,$b;";
 		}, $css_content);
+
+	// CSS Color 4: oklch()
+	$component = '(?:none|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?)';
+	$hue = '(?:none|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:deg|grad|rad|turn)?)';
+
+	$css_content = preg_replace_callback(
+		'@(?<![-\w])oklch\(\s*(' . $component . ')\s+(' . $component . ')\s+(' . $hue . ')(?:\s*/\s*(' . $component . '))?\s*\)@i',
+		function ($x) use ($rgb_function) {
+
+			$L = cssOklchComponent($x[1]);
+			$C = cssOklchComponent($x[2], 0.4);
+			$H = cssHueToDegrees($x[3]);
+
+			list($r, $g, $b) = oklchToRgb($L, $C, $H);
+
+			$rgb_function($r, $g, $b);
+
+			if (isset($x[4]) && $x[4] !== '') {
+				$alpha = cssOklchComponent($x[4]);
+				return "rgba($r,$g,$b,$alpha)";
+			}
+
+			return rgb2html($r, $g, $b);
+
+		},
+		$css_content
+	);
+
 	$css_content = str_replace($dummy, '#', $css_content);
 	return $css_content;
 }
@@ -174,7 +267,7 @@ function changeHueOfCSS($css_content, $h_shift=0, $s_shift=0, $v_shift=0) {
 
 function swapColorScheme(string $css_content): string {
 	return preg_replace_callback(
-		'/color-scheme\s*:\s*(dark|light)\s*;/i',
+		'/color-scheme\s*:\s*(dark|light)\s*(;|\})/i',
 		function ($matches) {
 			return 'color-scheme: ' .
 				(strtolower($matches[1]) === 'dark' ? 'light' : 'dark') .

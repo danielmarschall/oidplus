@@ -1,12 +1,18 @@
 {
 	"require": {
-		"robrichards/xmlseclibs": "*"
+		"robrichards/xmlseclibs": "^4.0"
 	},
 	"config": {
 		"secure-http": false,
 		"preferred-install": {
 			"*": "dist"
 		},
-		"autoloader-suffix": "OidPlusWhoisXml"
+		"autoloader-suffix": "OidPlusWhoisXml",
+		"audit": {
+			"ignore": {
+				"PKSA-8t27-w1tz-x58n": "Require 4.0 for PHP 8.2",
+				"PKSA-k375-mvp2-8wfs": "Require 4.0 for PHP 8.2"
+			}
+		}
 	}
 }

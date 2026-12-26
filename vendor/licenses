@@ -1,5 +1,5 @@
 Name: danielmarschall/oidplus
-Version: 2.0.3.4
+Version: 2.0.3.5
 Licenses: Apache-2.0
 Dependencies:
 
@@ -20,8 +20,8 @@ danielmarschall/oidconverter     9999999-dev cd036ff Apache-2.0
 danielmarschall/oidconverter     dev-master cd036ff  Apache-2.0                
 danielmarschall/oidinfo_api      9999999-dev fc588f5 Apache-2.0                
 danielmarschall/oidinfo_api      dev-master fc588f5  Apache-2.0                
-danielmarschall/php_utils        9999999-dev 6bafcfe Apache-2.0                
-danielmarschall/php_utils        dev-master 6bafcfe  Apache-2.0                
+danielmarschall/php_utils        9999999-dev 75ec436 Apache-2.0                
+danielmarschall/php_utils        dev-master 75ec436  Apache-2.0                
 danielmarschall/uuid_mac_utils   9999999-dev 947e856 Apache-2.0                
 danielmarschall/uuid_mac_utils   dev-master 947e856  Apache-2.0                
 danielmarschall/vnag             9999999-dev 763d24a Apache-2.0                
@@ -42,8 +42,8 @@ opis/uri                         1.x-dev 0b6787d     Apache-2.0
 opis/uri                         dev-master 0b6787d  Apache-2.0                
 package-url/packageurl-php       1.x-dev 32058ad     MIT                       
 paragonie/constant_time_encoding v3.1.5              MIT                       
-phpseclib/phpseclib              9999999-dev f4c361f MIT                       
-phpseclib/phpseclib              dev-master f4c361f  MIT                       
+phpseclib/phpseclib              9999999-dev 0639e1f MIT                       
+phpseclib/phpseclib              dev-master 0639e1f  MIT                       
 spamspan/spamspan                master master       GPL-2.0-only              
 spomky-labs/php-punycode         9999999-dev d12fe5c MIT                       
 spomky-labs/php-punycode         dev-master d12fe5c  MIT                       

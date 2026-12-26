@@ -117,7 +117,7 @@
         'danielmarschall/php_utils' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '6bafcfe9dfc25c8c0951c6774741a5dcb6a13512',
+            'reference' => '75ec436e843f332cefa701eb95009afa453fbdfc',
             'type' => 'library',
             'install_path' => __DIR__ . '/../danielmarschall/php_utils',
             'aliases' => array(
@@ -259,7 +259,7 @@
         'phpseclib/phpseclib' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => 'f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037',
+            'reference' => '0639e1fbb85ab0366a2259e51d284315d64d4018',
             'type' => 'library',
             'install_path' => __DIR__ . '/../phpseclib/phpseclib',
             'aliases' => array(

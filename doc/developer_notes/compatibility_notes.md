@@ -39,6 +39,11 @@ If OIDplus requires a new PHP version, then the following things should be chang
 - README.md: Change the minimum required PHP version
 - composer.json: Change our own PHP min version
 - dev/vendor_update.sh: Change the code regarding "composer config platform.php 8.2.0" (4x) and remove hotfixes to 3p code
+- Can we remove restrictions from dependencies?
+	Check composer.json
+	Check plugins/viathinksoft/publicPages/100_whois/whois/json/composer.json
+	Check plugins/viathinksoft/publicPages/100_whois/whois/xml/composer.json
+		robrichards/xmlseclibs is currently locked on ^4.0 because >=5.0.0 requires PHP 8.3
 - doc/developer_notes/compatibility_notes.md (this document)
 - doc/website/download.html (website backup)
 - includes/oidplus.inc.php: Change version check

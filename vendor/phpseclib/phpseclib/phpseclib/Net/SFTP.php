@@ -96,6 +96,7 @@ use function rewind;
 use function round;
 use function stat;
 use function str_contains;
+use function str_ends_with;
 use function str_starts_with;
 use function strcasecmp;
 use function strcmp;
@@ -754,6 +755,13 @@ class SFTP extends SSH2
             return $filename;
         }
 
+        if (
+            str_starts_with($path, '/') && !str_ends_with($path, '/') &&
+            !str_contains($path, '//') && !str_contains($path, '/.')
+        ) {
+            return $path;
+        }
+
         if (!strlen($path) || $path[0] !== '/') {
             if ($this->pwd === '') {
                 throw new InvalidStateException('Relative paths cannot be resolved because the server did not say what the current directory is');
@@ -1184,7 +1192,7 @@ class SFTP extends SSH2
     {
         $dirs = explode('/', preg_replace('#^/|/(?=/)|/$#', '', $path));
 
-        $temp = &$this->stat_cache;
+        $temp = $this->stat_cache;
         foreach ($dirs as $dir) {
             if (!is_array($temp)) {
                 return null;
@@ -1192,7 +1200,7 @@ class SFTP extends SSH2
             if (!isset($temp[$dir])) {
                 return null;
             }
-            $temp = &$temp[$dir];
+            $temp = $temp[$dir];
         }
         return $temp;
     }
@@ -2979,6 +2987,11 @@ class SFTP extends SSH2
         }
 
         if (isset($request_id) && $this->use_request_id && $packet_id != $request_id) {
+            // only replies to requests that are still outstanding can arrive before the one that's being waited for
+            if ($this->pending_replies <= 0) {
+                $this->requestBuffer = [];
+                throw new UnexpectedSFTPPacketException('Unexpected SFTP request id');
+            }
             $this->requestBuffer[$packet_id] = [
                 'packet_type' => $this->packet_type,
                 'packet' => $packet,

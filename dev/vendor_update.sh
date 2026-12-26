@@ -172,7 +172,6 @@ sed -i 's@\$parts\[0\] = rtrim(\$parts\[0\], \x27\.0\x27);@\$parts\[0\] = rtrim(
 chmod +x dev/minify_js.sh
 dev/minify_js.sh vendor/spamspan/spamspan/spamspan.js > vendor/spamspan/spamspan/spamspan.min.js
 dev/minify_js.sh vendor/emn178/js-sha3/src/sha3.js > vendor/emn178/js-sha3/src/sha3.min.js
-dev/minify_js.sh vendor/script47/bs5-utils/dist/js/Bs5Utils.js > vendor/script47/bs5-utils/dist/js/Bs5Utils.min.js
 
 # oid-base.com sets short-lived constraints on 1.3.6.1.4.1, but since OIDplus does not update its vendor files too often
 # new PEN users might fall in that constraint. Lower the constraint for OIDplus users by setting it to 1.3.6.1.4.1.(999999+) as illegal.

@@ -606,20 +606,20 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/danielmarschall/php_utils.git",
-                "reference": "6bafcfe9dfc25c8c0951c6774741a5dcb6a13512"
+                "reference": "75ec436e843f332cefa701eb95009afa453fbdfc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/danielmarschall/php_utils/zipball/6bafcfe9dfc25c8c0951c6774741a5dcb6a13512",
-                "reference": "6bafcfe9dfc25c8c0951c6774741a5dcb6a13512",
+                "url": "https://api.github.com/repos/danielmarschall/php_utils/zipball/75ec436e843f332cefa701eb95009afa453fbdfc",
+                "reference": "75ec436e843f332cefa701eb95009afa453fbdfc",
                 "shasum": ""
             },
             "require": {
                 "ext-zlib": "*",
                 "php": ">=7.0"
             },
-            "time": "2026-07-15T16:04:28+00:00",
-            "published-time": "2026-07-15T16:05:22+00:00",
+            "time": "2026-12-25T22:57:55+00:00",
+            "published-time": "2026-12-25T23:07:02+00:00",
             "default-branch": true,
             "type": "library",
             "installation-source": "dist",
@@ -1342,12 +1342,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpseclib/phpseclib.git",
-                "reference": "f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037"
+                "reference": "0639e1fbb85ab0366a2259e51d284315d64d4018"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037",
-                "reference": "f4c361f32cc17fb3dfff9ac5b6eecd9b6802c037",
+                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/0639e1fbb85ab0366a2259e51d284315d64d4018",
+                "reference": "0639e1fbb85ab0366a2259e51d284315d64d4018",
                 "shasum": ""
             },
             "require": {
@@ -1372,8 +1372,8 @@
                 "ext-openssl": "Install the OpenSSL extension in order to speed up a wide variety of cryptographic operations.",
                 "ext-sodium": "SSH2/SFTP can make use of some algorithms provided by the libsodium-php extension."
             },
-            "time": "2026-12-25T22:03:19+00:00",
-            "published-time": "2026-12-25T22:03:22+00:00",
+            "time": "2026-12-26T18:17:06+00:00",
+            "published-time": "2026-12-26T18:17:43+00:00",
             "default-branch": true,
             "type": "library",
             "installation-source": "dist",
