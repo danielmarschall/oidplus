@@ -153,20 +153,82 @@ class OIDplusPageAdminSoftwareUpdate extends OIDplusPagePluginAdmin
 				// Check signature...
 
 				if (function_exists('openssl_verify')) {
-					$m = array();
-					if (!preg_match('@<\?php /\* <ViaThinkSoftSignature>(.+)</ViaThinkSoftSignature> \*/ \?>\n@ismU', $cont, $m)) {
-						throw new OIDplusException(_L("Update package file of revision %1 not digitally signed",$ver));
-					}
-					$signature = base64_decode($m[1]);
 
-					$naked = preg_replace('@<\?php /\* <ViaThinkSoftSignature>(.+)</ViaThinkSoftSignature> \*/ \?>\n@ismU', '', $cont);
-					$hash = hash("sha256", $naked.$basename);
+					$signature_begin = '<?php /* <ViaThinkSoftSignature>';
+					$signature_end = '</ViaThinkSoftSignature> */ ?>';
 
-					$public_key = "-----BEGIN PUBLIC KEY-----\r\n".wordwrap(OIDplus::getEditionInfo()['update_public_key'], 64, "\r\n", true)."\r\n-----END PUBLIC KEY-----\r\n";
-					if (!openssl_verify($hash, $signature, $public_key, OPENSSL_ALGO_SHA256)) {
-						throw new OIDplusException(_L("Update package file of revision %1: Signature invalid",$ver));
+					$start = strpos($cont, $signature_begin);
+
+					if ($start === false) {
+						throw new OIDplusException(
+							_L("Update package file of revision %1 not digitally signed", $ver)
+						);
 					}
 
+					$b64_start = $start + strlen($signature_begin);
+					$end = strpos($cont, $signature_end, $b64_start);
+
+					if ($end === false) {
+						throw new OIDplusException("Malformed signature block");
+					}
+
+					// Extract signature
+					$signature_b64 = substr($cont, $b64_start, $end - $b64_start);
+					$signature_b64 = str_replace(["\r", "\n"], '', $signature_b64);
+
+					$signature = base64_decode($signature_b64, true);
+
+					if ($signature === false) {
+						throw new OIDplusException("Invalid Base64 signature");
+					}
+
+					// Skip signature block including trailing newline
+					$after_signature = $end + strlen($signature_end);
+
+					if (substr($cont, $after_signature, 2) === "\r\n") {
+						$after_signature += 2;
+					} else if (substr($cont, $after_signature, 1) === "\n") {
+						$after_signature++;
+					}
+
+					// Hash everything except the signature block
+					// Process in chunks to avoid another full copy of the binary package
+					$ctx = hash_init('sha256');
+
+					// Content before signature (e.g. optional shebang)
+					if ($start > 0) {
+						hash_update($ctx, substr($cont, 0, $start));
+					}
+
+					// Content after signature (including all binary data)
+					$cont_len = strlen($cont);
+					$chunk_size = 1024 * 1024;
+
+					for ($pos = $after_signature; $pos < $cont_len; $pos += $chunk_size) {
+						hash_update($ctx, substr($cont, $pos, $chunk_size));
+					}
+
+					// Append basename, just like before
+					hash_update($ctx, $basename);
+
+					$hash = hash_final($ctx);
+
+					$public_key = "-----BEGIN PUBLIC KEY-----\r\n"
+						. wordwrap(OIDplus::getEditionInfo()['update_public_key'], 64, "\r\n", true)
+						. "\r\n-----END PUBLIC KEY-----\r\n";
+
+					$verify = openssl_verify(
+						$hash,
+						$signature,
+						$public_key,
+						OPENSSL_ALGO_SHA256
+					);
+
+					if ($verify !== 1) {
+						throw new OIDplusException(
+							_L("Update package file of revision %1: Signature invalid", $ver)
+						);
+					}
 				}
 
 				// All OK! Now write the file
