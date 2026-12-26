@@ -29,6 +29,8 @@
 
 $dir = __DIR__ . '/../../';
 
+const TODO_REPLACEMENT = "!!!TODO!!!";
+
 // TODO: Support the case messages*.json (for than 1 message file per language)
 //       Not sure how to solve it, because if there is a string we do not have,
 //       to which file do we add it?
@@ -114,7 +116,7 @@ foreach ($langs as $lang) {
 		$stats_total++;
 		$string = trim($string);
 		$src = $string;
-		if (isset($translation_array[$string]) && !empty($translation_array[$string])) {
+		if (isset($translation_array[$string]) && !empty($translation_array[$string]) && ($translation_array[$string] != TODO_REPLACEMENT)) {
 			$translation_array[$string] = trim($translation_array[$string]);
 			$stats_translated++;
 			if (substr_count($string,'%') != substr_count($translation_array[$string],'%')) {
@@ -123,7 +125,7 @@ foreach ($langs as $lang) {
 			test_missing_placeholder($translation_array[$string]);
 			$dst = $translation_array[$string];
 		} else {
-			$dst = '!!!TODO!!!';
+			$dst = TODO_REPLACEMENT;
 			$stats_not_translated++;
 		}
 		$json[$src] = $dst;
