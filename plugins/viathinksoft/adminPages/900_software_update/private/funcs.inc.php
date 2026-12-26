@@ -2,7 +2,7 @@
 
 /*
  * OIDplus 2.0
- * Copyright 2019 - 2024 Daniel Marschall, ViaThinkSoft
+ * Copyright 2019 - 2026 Daniel Marschall, ViaThinkSoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -375,74 +375,48 @@ function split_equal_length(string $data, int $width=65): string {
 	return $res;
 }
 
+$g_file_append = ''; // we hold it is memory because the patch-creating machine at ViaThinkSoft currently has enough RAM
+
 /**
  * @param string $out_file
  * @param string $in_file
- * @param string $res
+ * @param string &$outscript
  * @param string $line_prefix
- * @param int $width
  * @return void
  * @throws Exception
  */
-function special_save_file(string $out_file, string $in_file, string &$res, string $line_prefix, int $width=256, int $group_size=65536) {
-	$handle = @fopen($in_file, "rb");
+function special_save_file(string $out_file, string $in_file, string &$outscript, string $line_prefix) {
+	global $g_file_append;
 
-	if (!$handle) {
+	$in_cont = file_get_contents($in_file);
+
+	if ($in_cont === false) {
 		throw new Exception("Cannot open file $in_file");
 	}
 
-	$res .= $line_prefix."\$fp = @fopen('$out_file', 'w');\n";
-	$res .= $line_prefix."if (\$fp === false) {\n";
-	$res .= $line_prefix."\twarn('File $out_file cannot be written');\n";
-	$res .= $line_prefix."\treturn;\n";
-	$res .= $line_prefix."}\n";
+	$start_offset = strlen($g_file_append);
+	$need_bytes = strlen($in_cont);
 
-	$encodedGroup = '';
+	// Every raw chunk is a multiple of 3 bytes.
+	// 768 bytes produce exactly 1024 Base64 characters.
+	$raw_chunk_size = 768;
 
-	// Flush one group into the generated PHP script
-	$flush = function() use (&$res, &$encodedGroup, $line_prefix) {
-		if ($encodedGroup === '') return;
+	for ($i = 0; $i < $need_bytes; $i += $raw_chunk_size) {
 
-		$res .= $line_prefix . "\$chunk = base64_decode(\n";
-		$res .= "<<<'OIDPLUS_DATA'\n";
-		$res .= $encodedGroup;
-		$res .= "OIDPLUS_DATA\n, true);\n";
+		$raw_chunk = substr($in_cont, $i, $raw_chunk_size);
 
-		$res .= $line_prefix . "if (\$chunk === false) {\n";
-		$res .= $line_prefix . "\tthrow new RuntimeException('Base64 decoding failed');\n";
-		$res .= $line_prefix . "}\n";
-
-		$res .= $line_prefix . "@fwrite(\$fp, \$chunk);\n";
-		$res .= $line_prefix . "unset(\$chunk);\n";
-
-		$encodedGroup = '';
-	};
-
-	while (!feof($handle)) {
-		// Important: multiple of 3 to avoid Base64 padding
-		$buffer = fread($handle, $width * 3);
-
-		if ($buffer === false) {
-			throw new Exception("Read error: $in_file");
-		}
-
-		if ($buffer === '') break;
-
-		$base64 = base64_encode($buffer);
-
-		$encodedGroup .= $base64 . "\n";
-
-		if (strlen($encodedGroup) >= $group_size) {
-			$flush();
-		}
+		$g_file_append .= base64_encode($raw_chunk);
 	}
 
-	// Write remaining data
-	$flush();
+	$encoded_size = strlen($g_file_append) - $start_offset;
 
-	$res .= $line_prefix . "@fclose(\$fp);\n";
+	unset($in_cont, $raw_chunk);
 
-	fclose($handle);
+	// Generate just one function call.
+	$outscript .= $line_prefix
+		. "oidplus_write_embedded_file("
+		. var_export($out_file, true)
+		. ", $start_offset, $encoded_size, $need_bytes);\n";
 }
 
 /**
@@ -474,6 +448,9 @@ function my_scandir(string $dir): array {
  * @return void
  */
 function oidplus_create_changescript($outdir_old, $outdir_new, $outfile, $prev_version, $version, $priv_key) {
+	global $g_file_append;
+	$g_file_append = '';
+
 	$outscript  = "<?php\n";
 	$outscript .= "\n";
 	$outscript .= "/*\n";
@@ -586,6 +563,118 @@ function oidplus_create_changescript($outdir_old, $outdir_new, $outfile, $prev_v
 	$outscript .= "if (is_file(__FILE__)) warn('Could not delete '.basename(__FILE__).'! Please delete it manually');\n";
 	$outscript .= "\n";
 
+	$outscript .= <<<'PHP'
+
+/**
+ * Extract an embedded Base64 file from the update package.
+ *
+ * @param string $target Target filename
+ * @param int $payload_offset Offset within the embedded payload
+ * @param int $encoded_size Number of Base64 bytes
+ * @param int $expected_size Expected decoded file size
+ * @return bool
+ */
+function oidplus_write_embedded_file(
+	$target,
+	$payload_offset,
+	$encoded_size,
+	$expected_size
+) {
+	$fp_out = @fopen($target, 'wb');
+
+	if ($fp_out === false) {
+		warn("File cannot be written: " . $target);
+		return false;
+	}
+
+	// Empty files need no payload.
+	if ($encoded_size === 0) {
+		fclose($fp_out);
+
+		if ($expected_size !== 0) {
+			err("Invalid empty payload: " . $target);
+		}
+
+		return true;
+	}
+
+	$fp_in = @fopen(__FILE__, 'rb');
+
+	if ($fp_in === false) {
+		fclose($fp_out);
+		err('Cannot open update package');
+	}
+
+	if (fseek($fp_in, __COMPILER_HALT_OFFSET__ + $payload_offset) !== 0) {
+		fclose($fp_in);
+		fclose($fp_out);
+		err('Cannot seek update payload');
+	}
+
+	$encoded_left = $encoded_size;
+	$decoded_total = 0;
+
+	while ($encoded_left > 0) {
+
+		// 1024 Base64 characters = 768 decoded bytes.
+		// 1024 is divisible by 4, preserving Base64 alignment.
+		$read_size = min(1024, $encoded_left);
+
+		$encoded_chunk = fread($fp_in, $read_size);
+
+		if ($encoded_chunk === false || strlen($encoded_chunk) !== $read_size) {
+			fclose($fp_in);
+			fclose($fp_out);
+			err('Incomplete update payload: ' . $target);
+		}
+
+		$chunk = base64_decode($encoded_chunk, true);
+
+		if ($chunk === false) {
+			fclose($fp_in);
+			fclose($fp_out);
+			err('Invalid Base64 payload: ' . $target);
+		}
+
+		// Handle potentially partial writes.
+		$chunk_len = strlen($chunk);
+		$written_total = 0;
+
+		while ($written_total < $chunk_len) {
+
+			$write_data = substr($chunk, $written_total);
+			$written = fwrite($fp_out, $write_data);
+			unset($write_data);
+
+			if ($written === false || $written === 0) {
+				fclose($fp_in);
+				fclose($fp_out);
+				err('Cannot write file: ' . $target);
+			}
+
+			$written_total += $written;
+		}
+
+		$decoded_total += $chunk_len;
+		$encoded_left -= $read_size;
+
+		unset($chunk, $encoded_chunk);
+	}
+
+	fclose($fp_in);
+	fclose($fp_out);
+
+	if ($decoded_total !== $expected_size) {
+		err('Decoded file size mismatch: ' . $target);
+	}
+
+	return true;
+}
+
+PHP;
+
+	$outscript .= "\n\n__halt_compiler();".$g_file_append;
+
 	// Now add digital signature
 
 	if (strpos($outscript, '<?php') === false) {
@@ -593,8 +682,7 @@ function oidplus_create_changescript($outdir_old, $outdir_new, $outfile, $prev_v
 		return;
 	}
 
-	$naked = preg_replace('@<\?php /\* <ViaThinkSoftSignature>(.+)</ViaThinkSoftSignature> \*/ \?>\n@ismU', '', $outscript);
-
+	$naked = $outscript;
 	if (version_compare($prev_version, "2.0.1") < 0) {
 		$rev = (int)str_replace('2.0.0.', '', $prev_version);
 		$hash = hash("sha256", $naked."update_".($rev)."_to_".($rev+1).".txt");
